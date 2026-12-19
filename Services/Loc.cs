@@ -42,40 +42,35 @@ public static class Loc
     }
 
     // Window labels
-    public static string FormatWindowLabel(TimeSpan duration, bool isPrimary)
+    private enum WindowKind { FiveHour, Weekly, Days, Hours }
+
+    // Single source of truth for "which window is this?" used by both the long and short labels.
+    private static (WindowKind Kind, int Value) ClassifyWindow(TimeSpan duration, bool isPrimary)
     {
         var hours = Math.Round(duration.TotalHours);
-        if (hours == 5) return T("5時間枠", "5 hours");
-        if (Math.Abs(duration.TotalDays - 7) < 0.2) return T("7日間（週次）", "Weekly");
-        if (duration.TotalDays >= 1)
+        if (hours == 5) return (WindowKind.FiveHour, 5);
+        if (Math.Abs(duration.TotalDays - 7) < 0.2) return (WindowKind.Weekly, 7);
+        if (duration.TotalDays >= 1) return (WindowKind.Days, (int)Math.Round(duration.TotalDays));
+        if (hours >= 1) return (WindowKind.Hours, (int)hours);
+        return isPrimary ? (WindowKind.FiveHour, 5) : (WindowKind.Weekly, 7);
+    }
+
+    public static string FormatWindowLabel(TimeSpan duration, bool isPrimary)
+    {
+        var (kind, value) = ClassifyWindow(duration, isPrimary);
+        return kind switch
         {
-            var d = (int)Math.Round(duration.TotalDays);
-            return IsJapanese ? $"{d}日間枠" : $"{d} days";
-        }
-        if (hours >= 1)
-        {
-            var h = (int)hours;
-            return IsJapanese ? $"{h}時間枠" : $"{h} hours";
-        }
-        return isPrimary ? T("5時間枠", "5 hours") : T("7日間（週次）", "Weekly");
+            WindowKind.FiveHour => T("5時間枠", "5 hours"),
+            WindowKind.Weekly => T("7日間（週次）", "Weekly"),
+            WindowKind.Days => IsJapanese ? $"{value}日間枠" : $"{value} days",
+            _ => IsJapanese ? $"{value}時間枠" : $"{value} hours"
+        };
     }
 
     public static string FormatShortWindowTag(TimeSpan duration, bool isPrimary)
     {
-        var hours = Math.Round(duration.TotalHours);
-        if (hours == 5) return "5h";
-        if (Math.Abs(duration.TotalDays - 7) < 0.2) return "7d";
-        if (duration.TotalDays >= 1)
-        {
-            var d = (int)Math.Round(duration.TotalDays);
-            return $"{d}d";
-        }
-        if (hours >= 1)
-        {
-            var h = (int)hours;
-            return $"{h}h";
-        }
-        return isPrimary ? "5h" : "7d";
+        var (kind, value) = ClassifyWindow(duration, isPrimary);
+        return kind is WindowKind.Weekly or WindowKind.Days ? $"{value}d" : $"{value}h";
     }
 
     // Availability status messages (re-evaluated live when language changes)

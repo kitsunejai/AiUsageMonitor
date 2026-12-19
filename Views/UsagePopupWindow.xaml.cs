@@ -250,7 +250,7 @@ public partial class UsagePopupWindow : Window
                 UpdateState.Applying => Loc.T("アップデートを適用して再起動中...", "Applying update and restarting..."),
                 _ => Loc.T($"新しいバージョン {update.TagName} が利用可能です", $"Version {update.TagName} is available")
             };
-            UpdateBannerSub.Text = state == UpdateState.UpdateAvailable
+            UpdateBannerSub.Text = state == UpdateState.UpdateAvailable && !_updateService.PreviousAttemptFailed
                 ? Loc.T("ワンクリックで自動ダウンロード＆再起動します", "Download and restart with one click")
                 : _updateService.StatusMessage;
             ApplyUpdateBtn.IsEnabled = state == UpdateState.UpdateAvailable;

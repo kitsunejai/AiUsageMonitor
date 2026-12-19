@@ -20,6 +20,19 @@ public partial class TaskbarWidgetWindow : Window
     private readonly DispatcherTimer _dockTimer;
     private IntPtr _hwnd;
     private bool _isHiddenByFullscreen;
+    private IntPtr _foregroundHook;
+    private IntPtr _shellHook;
+    private uint _shellHookPid;
+    private Win32Interop.WinEventDelegate? _shellHookProc;
+    private DispatcherTimer? _zOrderBurstTimer;
+    private IntPtr _locationHook;
+    private uint _locationHookPid;
+    private Win32Interop.WinEventDelegate? _locationHookProc;
+    private bool _dockCheckPending;
+    private DateTime _zOrderBurstUntilUtc;
+
+    private Win32Interop.WinEventDelegate? _foregroundHookProc; // keep a reference so the GC doesn't collect it
+
 
     public event Action? WidgetClicked;
     public event Action? SettingsRequested;
@@ -53,6 +66,168 @@ public partial class TaskbarWidgetWindow : Window
         };
         _dockTimer.Tick += (_, _) => MaintainTaskbarDock();
         _dockTimer.Start();
+
+        Closed += (_, _) => UnhookForegroundEvents();
+    }
+
+    private void HookForegroundEvents()
+    {
+        if (_foregroundHook == IntPtr.Zero)
+        {
+            _foregroundHookProc = (_, _, _, _, _, _, _) =>
+            {
+                // Out-of-context hooks are delivered on this (UI) thread's message loop, so act synchronously:
+                // when the taskbar / tray overflow is activated it is raised above us, and waiting for the
+                // dispatcher or the poll timer is what made the widget visibly blink.
+                ReassertAboveTaskbar();
+                StartZOrderBurst();
+                HookForegroundLocation();
+                Dispatcher.BeginInvoke(MaintainTaskbarDock, DispatcherPriority.Background);
+            };
+
+            _foregroundHook = Win32Interop.SetWinEventHook(
+                Win32Interop.EVENT_SYSTEM_FOREGROUND,
+                Win32Interop.EVENT_SYSTEM_FOREGROUND,
+                IntPtr.Zero,
+                _foregroundHookProc,
+                0,
+                0,
+                Win32Interop.WINEVENT_OUTOFCONTEXT | Win32Interop.WINEVENT_SKIPOWNPROCESS);
+        }
+
+        HookShellEvents();
+        HookForegroundLocation();
+    }
+
+    // Show/hide/reorder events raised by explorer.exe (taskbar, tray overflow) fire as the taskbar is raised,
+    // often before the foreground change, so we can put the widget back on top in the same frame.
+    private void HookShellEvents()
+    {
+        var explorerPid = Win32Interop.GetTaskbarProcessId();
+        if (explorerPid == 0) return;
+        if (_shellHook != IntPtr.Zero && explorerPid == _shellHookPid) return;
+
+        if (_shellHook != IntPtr.Zero)
+        {
+            Win32Interop.UnhookWinEvent(_shellHook); // explorer restarted
+            _shellHook = IntPtr.Zero;
+        }
+
+        _shellHookProc ??= (_, _, _, idObject, _, _, _) =>
+        {
+            if (idObject != Win32Interop.OBJID_WINDOW) return;
+            ReassertAboveTaskbar();
+        };
+
+        _shellHook = Win32Interop.SetWinEventHook(
+            Win32Interop.EVENT_OBJECT_SHOW,
+            Win32Interop.EVENT_OBJECT_REORDER,
+            IntPtr.Zero,
+            _shellHookProc,
+            explorerPid,
+            0,
+            Win32Interop.WINEVENT_OUTOFCONTEXT);
+        _shellHookPid = explorerPid;
+    }
+
+    // Going fullscreen (F11, video fullscreen, games) usually resizes the *same* foreground window,
+    // which doesn't raise a foreground event. Watch that window's moves/resizes so we hide/show at once
+    // instead of waiting for the 500 ms poll.
+    private void HookForegroundLocation()
+    {
+        var fg = Win32Interop.GetForegroundWindow();
+        uint pid = 0;
+        if (fg != IntPtr.Zero) Win32Interop.GetWindowThreadProcessId(fg, out pid);
+        if (pid == 0 || pid == (uint)Environment.ProcessId) return;
+        if (_locationHook != IntPtr.Zero && pid == _locationHookPid) return;
+
+        if (_locationHook != IntPtr.Zero)
+        {
+            Win32Interop.UnhookWinEvent(_locationHook);
+            _locationHook = IntPtr.Zero;
+        }
+
+        _locationHookProc ??= (_, _, hwnd, idObject, _, _, _) =>
+        {
+            if (idObject != Win32Interop.OBJID_WINDOW) return;
+            if (hwnd != Win32Interop.GetForegroundWindow()) return;
+            RequestDockCheck();
+        };
+
+        _locationHook = Win32Interop.SetWinEventHook(
+            Win32Interop.EVENT_OBJECT_LOCATIONCHANGE,
+            Win32Interop.EVENT_OBJECT_LOCATIONCHANGE,
+            IntPtr.Zero,
+            _locationHookProc,
+            pid,
+            0,
+            Win32Interop.WINEVENT_OUTOFCONTEXT);
+        _locationHookPid = pid;
+    }
+
+    // Coalesce bursts of move/resize events (e.g. window dragging) into a single check.
+    private void RequestDockCheck()
+    {
+        if (_dockCheckPending) return;
+        _dockCheckPending = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _dockCheckPending = false;
+            MaintainTaskbarDock();
+        }, DispatcherPriority.Input);
+    }
+
+    private void ReassertAboveTaskbar()
+    {
+        if (_hwnd == IntPtr.Zero || Visibility != Visibility.Visible) return;
+        if (!Win32Interop.IsTaskbarAbove(_hwnd)) return;
+
+        Win32Interop.EnsureTopMostNoActivate(_hwnd);
+    }
+
+    // Shell animations can raise the taskbar several times right after a click; keep checking briefly.
+    private void StartZOrderBurst()
+    {
+        _zOrderBurstUntilUtc = DateTime.UtcNow.AddMilliseconds(500);
+        if (_zOrderBurstTimer == null)
+        {
+            _zOrderBurstTimer = new DispatcherTimer(DispatcherPriority.Send, Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(15)
+            };
+            _zOrderBurstTimer.Tick += (_, _) =>
+            {
+                ReassertAboveTaskbar();
+                if (DateTime.UtcNow >= _zOrderBurstUntilUtc)
+                {
+                    _zOrderBurstTimer!.Stop();
+                }
+            };
+        }
+        _zOrderBurstTimer.Start();
+    }
+
+    private void UnhookForegroundEvents()
+    {
+        if (_foregroundHook != IntPtr.Zero)
+        {
+            Win32Interop.UnhookWinEvent(_foregroundHook);
+            _foregroundHook = IntPtr.Zero;
+        }
+        if (_shellHook != IntPtr.Zero)
+        {
+            Win32Interop.UnhookWinEvent(_shellHook);
+            _shellHook = IntPtr.Zero;
+        }
+        if (_locationHook != IntPtr.Zero)
+        {
+            Win32Interop.UnhookWinEvent(_locationHook);
+            _locationHook = IntPtr.Zero;
+        }
+        _zOrderBurstTimer?.Stop();
+        _foregroundHookProc = null;
+        _shellHookProc = null;
+        _locationHookProc = null;
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -60,6 +235,7 @@ public partial class TaskbarWidgetWindow : Window
         _hwnd = new WindowInteropHelper(this).Handle;
         Win32Interop.ApplyToolWindowNoActivate(_hwnd);
         PositionOnTaskbar();
+        HookForegroundEvents();
     }
 
     public Rect GetScreenAnchorRectDip()
@@ -238,7 +414,10 @@ public partial class TaskbarWidgetWindow : Window
         if (!Win32Interop.TryGetTaskbarMetrics(out _, out _, out var taskbarVisible))
             return;
 
+        HookShellEvents(); // no-op unless explorer.exe was restarted
+
         var hideForFullscreen = settings.HideOnFullscreen && Win32Interop.IsFullscreenAppActiveOnPrimaryMonitor();
+
         _isHiddenByFullscreen = !taskbarVisible || hideForFullscreen;
 
         if (_isHiddenByFullscreen)

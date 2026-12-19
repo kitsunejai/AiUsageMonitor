@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -33,6 +34,10 @@ public sealed class ReleaseUpdateInfo
     public string AssetDownloadUrl { get; init; } = string.Empty;
     public string AssetName { get; init; } = string.Empty;
     public string ReleaseNotes { get; init; } = string.Empty;
+    /// <summary>SHA-256 reported by GitHub for the asset ("digest": "sha256:..."), lower-case hex. Empty if unavailable.</summary>
+    public string AssetSha256 { get; init; } = string.Empty;
+    /// <summary>Download URL of a published checksum file (e.g. AiUsageMonitor.exe.sha256). Empty if none.</summary>
+    public string ChecksumAssetUrl { get; init; } = string.Empty;
 }
 
 public sealed class UpdateService : IDisposable
@@ -41,11 +46,16 @@ public sealed class UpdateService : IDisposable
     public const string RepoName = "AiUsageMonitor";
     public const string ReleasesPageUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases";
     private const string LatestReleaseApiUrl = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
+    private const string UpdateFailedMarkerName = "update_failed.txt";
+
+    private static string AppDataDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AiUsageMonitor");
 
     private readonly SettingsService _settingsService;
     private readonly HttpClient _httpClient;
     private readonly DispatcherTimer _periodicTimer;
     private readonly SemaphoreSlim _opLock = new(1, 1);
+    private string _failedUpdateTag = string.Empty;
 
     public Version CurrentVersion { get; }
     public string CurrentVersionText => $"v{CurrentVersion.Major}.{CurrentVersion.Minor}.{CurrentVersion.Build}";
@@ -54,6 +64,11 @@ public sealed class UpdateService : IDisposable
     public ReleaseUpdateInfo? AvailableUpdate { get; private set; }
     public int DownloadProgress { get; private set; }
     public string StatusMessage { get; private set; } = string.Empty;
+
+    /// <summary>True when the currently offered update is the one that failed to apply last time.</summary>
+    public bool PreviousAttemptFailed =>
+        AvailableUpdate != null && _failedUpdateTag.Length > 0 &&
+        string.Equals(AvailableUpdate.TagName, _failedUpdateTag, StringComparison.OrdinalIgnoreCase);
 
     public event Action? StateChanged;
 
@@ -89,6 +104,7 @@ public sealed class UpdateService : IDisposable
 
     public void Start()
     {
+        ReportPreviousUpdateFailure();
         _periodicTimer.Start();
 
         if (_settingsService.Current.AutoCheckUpdates)
@@ -162,6 +178,8 @@ public sealed class UpdateService : IDisposable
             // Locate best release asset (prefer direct .exe, fallback to .zip)
             string? assetUrl = null;
             string? assetName = null;
+            string? assetDigest = null;
+            var checksumUrls = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
@@ -169,28 +187,39 @@ public sealed class UpdateService : IDisposable
                 {
                     var name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                     var dl = a.TryGetProperty("browser_download_url", out var d) ? d.GetString() ?? "" : "";
+                    var digest = a.TryGetProperty("digest", out var dg) && dg.ValueKind == JsonValueKind.String ? dg.GetString() ?? "" : "";
                     if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dl)) continue;
+
+                    if (name.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase))
+                    {
+                        checksumUrls[name] = dl;
+                        continue;
+                    }
 
                     if (name.Equals("AiUsageMonitor.exe", StringComparison.OrdinalIgnoreCase))
                     {
                         assetName = name;
                         assetUrl = dl;
-                        break;
+                        assetDigest = digest;
+                        continue; // keep scanning so checksum files listed later are still collected
                     }
 
-                    if (assetUrl == null &&
+                    var isExactExe = string.Equals(assetName, "AiUsageMonitor.exe", StringComparison.OrdinalIgnoreCase);
+                    if (!isExactExe && assetUrl == null &&
                         name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
                         name.Contains("AiUsageMonitor", StringComparison.OrdinalIgnoreCase))
                     {
                         assetName = name;
                         assetUrl = dl;
+                        assetDigest = digest;
                     }
-                    else if (assetUrl == null &&
+                    else if (!isExactExe && assetUrl == null &&
                              name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
                              name.Contains("AiUsageMonitor", StringComparison.OrdinalIgnoreCase))
                     {
                         assetName = name;
                         assetUrl = dl;
+                        assetDigest = digest;
                     }
                 }
             }
@@ -202,11 +231,16 @@ public sealed class UpdateService : IDisposable
                 ReleaseUrl = htmlUrl,
                 AssetDownloadUrl = assetUrl ?? string.Empty,
                 AssetName = assetName ?? string.Empty,
-                ReleaseNotes = body
+                ReleaseNotes = body,
+                AssetSha256 = NormalizeSha256(assetDigest),
+                ChecksumAssetUrl = assetName != null && checksumUrls.TryGetValue(assetName + ".sha256", out var cu) ? cu : string.Empty
             };
 
             State = UpdateState.UpdateAvailable;
-            StatusMessage = Loc.T($"新しいバージョン {tagName} が利用可能です", $"Version {tagName} is available");
+            StatusMessage = string.Equals(tagName, _failedUpdateTag, StringComparison.OrdinalIgnoreCase)
+                ? Loc.T($"{tagName} の適用に前回失敗しました。exe の場所の書き込み権限を確認するか、リリースページから手動で更新してください",
+                        $"Applying {tagName} failed last time. Check write permission for the exe folder, or update manually from the releases page")
+                : Loc.T($"新しいバージョン {tagName} が利用可能です", $"Version {tagName} is available");
             StateChanged?.Invoke();
         }
         catch (OperationCanceledException)
@@ -306,6 +340,15 @@ public sealed class UpdateService : IDisposable
                 }
             }
 
+            if (!await VerifyChecksumAsync(downloadFilePath, AvailableUpdate, ct))
+            {
+                State = UpdateState.Error;
+                StatusMessage = Loc.T("更新ファイルのハッシュが一致しません。リリースページから手動で取得してください",
+                                      "Update checksum mismatch. Please download it manually from the releases page");
+                StateChanged?.Invoke();
+                return false;
+            }
+
             string newExePath;
             if (downloadFilePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
@@ -333,6 +376,12 @@ public sealed class UpdateService : IDisposable
 
             var scriptPath = Path.Combine(stagingDir, "apply_update.cmd");
             var currentPid = Environment.ProcessId;
+            var markerPath = Path.Combine(AppDataDir, UpdateFailedMarkerName);
+            try { File.Delete(markerPath); } catch { }
+            var newExeArg = EscapeForBatch(newExePath);
+            var currentExeArg = EscapeForBatch(currentExePath);
+            var stagingArg = EscapeForBatch(stagingDir);
+            var markerArg = EscapeForBatch(markerPath);
             var script = new StringBuilder();
             script.AppendLine("@echo off");
             script.AppendLine("chcp 65001 >nul");
@@ -344,16 +393,18 @@ public sealed class UpdateService : IDisposable
             script.AppendLine(")");
             script.AppendLine("set RETRIES=0");
             script.AppendLine(":copyloop");
-            script.AppendLine($"copy /Y \"{newExePath}\" \"{currentExePath}\" >nul 2>&1");
+            script.AppendLine($"copy /Y \"{newExeArg}\" \"{currentExeArg}\" >nul 2>&1");
             script.AppendLine("if %ERRORLEVEL% NEQ 0 (");
             script.AppendLine("  set /a RETRIES+=1");
             script.AppendLine("  if %RETRIES% LSS 6 (");
             script.AppendLine("    timeout /t 1 /nobreak >nul");
             script.AppendLine("    goto copyloop");
             script.AppendLine("  )");
+            // Leave a marker so the (old) app can tell the user the update didn't apply.
+            script.AppendLine($"  echo {EscapeForBatch(AvailableUpdate.TagName)}> \"{markerArg}\"");
             script.AppendLine(")");
-            script.AppendLine($"start \"\" \"{currentExePath}\"");
-            script.AppendLine($"rmdir /S /Q \"{stagingDir}\" >nul 2>&1");
+            script.AppendLine($"start \"\" \"{currentExeArg}\"");
+            script.AppendLine($"rmdir /S /Q \"{stagingArg}\" >nul 2>&1");
 
             await File.WriteAllTextAsync(scriptPath, script.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), ct);
 
@@ -437,6 +488,79 @@ public sealed class UpdateService : IDisposable
             return false;
         }
     }
+
+    private void ReportPreviousUpdateFailure()
+    {
+        try
+        {
+            var markerPath = Path.Combine(AppDataDir, UpdateFailedMarkerName);
+            if (!File.Exists(markerPath)) return;
+            var tag = File.ReadAllText(markerPath).Trim();
+            File.Delete(markerPath);
+            _failedUpdateTag = tag;
+
+            State = UpdateState.Error;
+            StatusMessage = Loc.T(
+                $"前回のアップデート{(tag.Length > 0 ? $" ({tag})" : "")}を適用できませんでした。exe の場所の書き込み権限やウイルス対策ソフトを確認してください",
+                $"The previous update{(tag.Length > 0 ? $" ({tag})" : "")} could not be applied. Check write permission for the exe folder or your antivirus");
+            StateChanged?.Invoke();
+        }
+        catch
+        {
+            // Ignore marker read issues
+        }
+    }
+
+    private async Task<bool> VerifyChecksumAsync(string filePath, ReleaseUpdateInfo info, CancellationToken ct)
+    {
+        var expected = string.Empty;
+
+        // 1) A checksum file published with the release (AiUsageMonitor.exe.sha256) takes priority.
+        if (!string.IsNullOrWhiteSpace(info.ChecksumAssetUrl) && IsTrustedGitHubUrl(info.ChecksumAssetUrl))
+        {
+            try
+            {
+                var text = await _httpClient.GetStringAsync(info.ChecksumAssetUrl, ct);
+                // Accept "<hash>" or "<hash>  <filename>" (sha256sum / Get-FileHash style).
+                var token = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+                expected = NormalizeSha256(token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                return false; // checksum file exists but couldn't be read: fail closed
+            }
+            if (expected.Length == 0) return false;
+        }
+        // 2) Otherwise use the digest GitHub computes for every uploaded asset.
+        else if (info.AssetSha256.Length > 0)
+        {
+            expected = info.AssetSha256;
+        }
+        else
+        {
+            return true; // Older releases without any checksum: keep previous behaviour
+        }
+
+        await using var fs = File.OpenRead(filePath);
+        var actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)).ToLowerInvariant();
+        return string.Equals(actual, expected, StringComparison.Ordinal);
+    }
+
+    private static string NormalizeSha256(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var v = value.Trim();
+        if (v.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) v = v[7..];
+        v = v.ToLowerInvariant();
+        return v.Length == 64 && v.All(Uri.IsHexDigit) ? v : string.Empty;
+    }
+
+    // Paths are embedded in a .cmd file, where '%' would be expanded as a variable reference.
+    private static string EscapeForBatch(string value) => value.Replace("%", "%%");
 
     public void Dispose()
     {
