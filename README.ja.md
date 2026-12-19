@@ -163,10 +163,6 @@ dotnet publish AiUsageMonitor.csproj -c Release -r win-x64 --self-contained fals
 
 `publish\AiUsageMonitor.exe` に単一実行ファイルが生成されます。
 
-### リリース手順（メンテナー向け）
-
-`AiUsageMonitor.csproj` の `<Version>` を上げてコミットし、同じ番号のタグ（例: `v1.5.1`）を push します。GitHub Actions の `Release` ワークフローが Windows 上でビルドし、`AiUsageMonitor.exe`・`AiUsageMonitor-win-x64.zip` とそれぞれの `.sha256` をリリースに添付します。アプリ内の自動更新は `.sha256` と照合してから適用します。
-
 ---
 
 ## ライセンス
