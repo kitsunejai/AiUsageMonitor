@@ -162,6 +162,7 @@ dotnet publish AiUsageMonitor.csproj -c Release -r win-x64 --self-contained fals
 ```
 
 The single-file executable is generated at `publish\AiUsageMonitor.exe`.
+
 ---
 
 ## License
