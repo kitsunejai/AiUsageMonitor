@@ -1,0 +1,74 @@
+# タグ (vX.Y.Z) を push すると、Windows でビルドして GitHub Release に
+# AiUsageMonitor.exe / AiUsageMonitor-win-x64.zip / *.sha256 を添付します。
+# 既に同じタグの Release がある場合は、添付ファイルだけを上書きします。
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "既存のタグ (例: v1.5.1) を指定して再ビルド・再添付"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Check csproj version matches tag
+        shell: pwsh
+        run: |
+          [xml]$proj = Get-Content AiUsageMonitor.csproj
+          $ver = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          if ("v$ver" -ne $env:TAG) {
+            Write-Error "csproj の Version ($ver) とタグ ($env:TAG) が一致しません"
+            exit 1
+          }
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish AiUsageMonitor.csproj -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+
+      - name: Package and hash
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item publish\AiUsageMonitor.exe release\AiUsageMonitor.exe
+          Compress-Archive -Path release\AiUsageMonitor.exe -DestinationPath release\AiUsageMonitor-win-x64.zip -Force
+          foreach ($f in Get-ChildItem release -File) {
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($f.Name)" | Set-Content -NoNewline -Encoding ascii "$($f.FullName).sha256"
+          }
+          Get-ChildItem release
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        run: |
+          gh release view $env:TAG *> $null
+          $isNew = $LASTEXITCODE -ne 0
+          if ($isNew) {
+            # 添付が揃う前にアプリの自動更新が拾わないよう、まず Draft で作る
+            gh release create $env:TAG --draft --title "AiUsageMonitor $env:TAG" --generate-notes
+          }
+          gh release upload $env:TAG (Get-ChildItem release -File).FullName --clobber
+          if ($isNew) {
+            gh release edit $env:TAG --draft=false --latest
+          }

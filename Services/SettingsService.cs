@@ -81,7 +81,11 @@ public sealed class SettingsService
             Current.UsageDisplayMode = Current.UsageDisplayMode is "used" or "remaining" ? Current.UsageDisplayMode : "used";
             Loc.LanguageSetting = Current.Language;
             var json = JsonSerializer.Serialize(Current, JsonOptions);
-            File.WriteAllText(_settingsPath, json);
+            // Write to a temp file first, then swap it in, so a crash mid-write can't leave a
+            // truncated settings.json (which would silently reset every setting on next launch).
+            var tmpPath = _settingsPath + ".tmp";
+            File.WriteAllText(tmpPath, json);
+            File.Move(tmpPath, _settingsPath, overwrite: true);
             SetStartupEnabled(Current.LaunchAtStartup);
         }
         catch

@@ -116,6 +116,10 @@ public sealed class UsageCoordinator : IDisposable
             var s = _settingsService.Current;
             var tasks = new List<Task>();
 
+            // If Claude Code was installed after this app started, ~/.claude didn't exist yet;
+            // retry the watcher setup (no-op once it is running).
+            StartClaudeCredentialsWatcher();
+
             if (s.ShowClaude)
             {
                 tasks.Add(Task.Run(async () =>

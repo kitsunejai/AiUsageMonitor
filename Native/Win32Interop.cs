@@ -86,6 +86,87 @@ public static class Win32Interop
     [DllImport("shell32.dll")]
     public static extern int SHQueryUserNotificationState(out QUERY_USER_NOTIFICATION_STATE pquns);
 
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+    public const uint GA_ROOTOWNER = 3;
+
+    // WinEvent hook (foreground changes) so the widget reacts immediately instead of waiting for the next poll.
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+    public const uint EVENT_OBJECT_SHOW = 0x8002;
+    public const uint EVENT_OBJECT_HIDE = 0x8003;
+    public const uint EVENT_OBJECT_REORDER = 0x8004;
+    public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+    public const int OBJID_WINDOW = 0;
+
+    public static uint GetTaskbarProcessId()
+    {
+        var tray = FindWindow("Shell_TrayWnd", null);
+        if (tray == IntPtr.Zero) return 0;
+        GetWindowThreadProcessId(tray, out var pid);
+        return pid;
+    }
+    public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+
+    public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+    // Shell surfaces (tray overflow, Start, Search, Action Center, task view, etc.).
+    // Some of these are hosted in monitor-sized transparent windows and must never be treated as "fullscreen apps".
+    private static readonly string[] ShellWindowClasses =
+    {
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+        "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow",
+        "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow",
+        "Shell_InputSwitchTopLevelWindow", "ForegroundStaging", "MultitaskingViewFrame",
+        "TaskListThumbnailWnd", "Shell_Flyout", "ControlCenterWindow"
+    };
+
+    private static readonly string[] ShellProcessNames =
+    {
+        "explorer", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost",
+        "SearchApp", "ShellHost", "TextInputHost"
+    };
+
+    private static bool IsShellWindow(IntPtr hwnd, out string className, out string processName)
+    {
+        var sb = new System.Text.StringBuilder(128);
+        GetClassName(hwnd, sb, sb.Capacity);
+        className = sb.ToString();
+        processName = string.Empty;
+
+        if (Array.IndexOf(ShellWindowClasses, className) >= 0)
+            return true;
+
+        try
+        {
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == 0) return false;
+            if (pid == (uint)Environment.ProcessId) return true; // our own popup/widget
+            using var proc = System.Diagnostics.Process.GetProcessById((int)pid);
+            processName = proc.ProcessName;
+            foreach (var name in ShellProcessNames)
+            {
+                if (processName.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        catch
+        {
+            // Process may have exited; treat as non-shell
+        }
+
+        return false;
+    }
+
     public static void ApplyToolWindowNoActivate(IntPtr hwnd)
     {
         var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
@@ -130,7 +211,11 @@ public static class Win32Interop
         }
 
         var notifyHwnd = FindWindowEx(trayHwnd, IntPtr.Zero, "TrayNotifyWnd", null);
-        if (notifyHwnd != IntPtr.Zero && GetWindowRect(notifyHwnd, out var nr))
+        // While the tray overflow is being expanded/collapsed the notify area can briefly report
+        // an empty or off-taskbar rect; ignore it so the widget isn't pushed off-screen.
+        if (notifyHwnd != IntPtr.Zero && GetWindowRect(notifyHwnd, out var nr) &&
+            nr.Width > 0 && nr.Height > 0 &&
+            nr.Left >= taskbarRect.Left && nr.Right <= taskbarRect.Right)
         {
             trayNotifyRect = nr;
         }
@@ -146,6 +231,25 @@ public static class Win32Interop
         }
 
         return true;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    public const uint GW_HWNDPREV = 3;
+
+    /// <summary>True if the taskbar window currently sits above <paramref name="hwnd"/> in the Z-order.</summary>
+    public static bool IsTaskbarAbove(IntPtr hwnd)
+    {
+        var tray = FindWindow("Shell_TrayWnd", null);
+        if (tray == IntPtr.Zero || hwnd == IntPtr.Zero) return false;
+        var cur = hwnd;
+        for (int i = 0; i < 500; i++)
+        {
+            cur = GetWindow(cur, GW_HWNDPREV);
+            if (cur == IntPtr.Zero) return false;
+            if (cur == tray) return true;
+        }
+        return false;
     }
 
     public static bool IsFullscreenAppActiveOnPrimaryMonitor()
@@ -164,10 +268,11 @@ public static class Win32Interop
             var fg = GetForegroundWindow();
             if (fg == IntPtr.Zero) return false;
 
-            var sb = new System.Text.StringBuilder(128);
-            GetClassName(fg, sb, sb.Capacity);
-            var cls = sb.ToString();
-            if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Windows.UI.Core.CoreWindow")
+            if (IsShellWindow(fg, out _, out _))
+                return false;
+
+            var owner = GetAncestor(fg, GA_ROOTOWNER);
+            if (owner != IntPtr.Zero && owner != fg && IsShellWindow(owner, out _, out _))
                 return false;
 
             var trayHwnd = FindWindow("Shell_TrayWnd", null);

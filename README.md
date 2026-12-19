@@ -72,9 +72,10 @@ Each provider can be independently toggled **ON / OFF** in Settings (hiding it f
 - **Windows 11 Fluent Dark Glass UI** — Native DWM Acrylic translucency, rounded corners, specular card borders, and dynamic color-coded pace badges (`Relaxed`, `On pace`, `Elevated`, `High pace`, `Near limit`).
 - **Bilingual UI (English / Japanese)** — Switch instantly between **Auto** (matches Windows language), **Japanese**, and **English** with no restart required.
 - **Smart Taskbar Docking** — Automatically hides during fullscreen games/videos, supports horizontal offset fine-tuning via slider, and includes a system tray icon menu.
+- **Optional 5h / 7d Window Labels & Row Swap** — Show small `5h` / `7d` tags next to each taskbar percentage (off by default), and swap the top/bottom rows so the weekly value comes first. Both toggles are in Settings and the widget's right-click menu.
 - **Used % / Remaining % Toggle** — Switch between showing consumed quota (`30% used`) or remaining capacity (`70% left`) across both the taskbar rings and popup bars.
 - **Seconds-Level Auto-Refresh** — Choose presets (`30s`, `60s`, `3m`, `5m`, `10m`) or enter any custom interval from `10` to `3600` seconds.
-- **Built-in Auto-Updater** — Automatically checks public GitHub Releases (no token required) at startup and every 6 hours, with one-click download, verification, and self-restart.
+- **Built-in Auto-Updater** — Automatically checks public GitHub Releases (no token required) at startup and every 6 hours, with one-click download, SHA-256 verification, and self-restart.
 - **Privacy First** — 100% local. Never sends your tokens, credentials, or usage data to any third-party relay server.
 
 ---
@@ -161,6 +162,10 @@ dotnet publish AiUsageMonitor.csproj -c Release -r win-x64 --self-contained fals
 ```
 
 The single-file executable is generated at `publish\AiUsageMonitor.exe`.
+
+### Releasing (maintainers)
+
+Bump `<Version>` in `AiUsageMonitor.csproj`, commit, then push a matching tag (e.g. `v1.5.1`). The `Release` GitHub Actions workflow builds on Windows and attaches `AiUsageMonitor.exe`, `AiUsageMonitor-win-x64.zip`, and their `.sha256` files to the release. The built-in updater verifies the download against the `.sha256` file.
 
 ---
 
