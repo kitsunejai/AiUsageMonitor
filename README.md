@@ -162,11 +162,6 @@ dotnet publish AiUsageMonitor.csproj -c Release -r win-x64 --self-contained fals
 ```
 
 The single-file executable is generated at `publish\AiUsageMonitor.exe`.
-
-### Releasing (maintainers)
-
-Bump `<Version>` in `AiUsageMonitor.csproj`, commit, then push a matching tag (e.g. `v1.5.1`). The `Release` GitHub Actions workflow builds on Windows and attaches `AiUsageMonitor.exe`, `AiUsageMonitor-win-x64.zip`, and their `.sha256` files to the release. The built-in updater verifies the download against the `.sha256` file.
-
 ---
 
 ## License
