@@ -339,6 +339,16 @@
                                 </Grid>
 
                                 <Grid Margin="0,0,0,7">
+                                    <TextBlock x:Name="ToggleShowWindowLabelsText" Text="タスクバーに枠ラベル (5h / 7d) を表示" FontFamily="{StaticResource AppFont}" FontSize="12" Foreground="#E5EAF3" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="ShowWindowLabelsToggle" Style="{StaticResource FluentToggleStyle}" HorizontalAlignment="Right" Click="SettingToggle_Click" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,7">
+                                    <TextBlock x:Name="ToggleSwapWindowRowsText" Text="タスクバーの上下段を入替 (7dを上 / 5hを下)" FontFamily="{StaticResource AppFont}" FontSize="12" Foreground="#E5EAF3" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="SwapWindowRowsToggle" Style="{StaticResource FluentToggleStyle}" HorizontalAlignment="Right" Click="SettingToggle_Click" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,7">
                                     <TextBlock x:Name="ToggleHideFullscreenText" Text="フルスクリーン時は自動非表示" FontFamily="{StaticResource AppFont}" FontSize="12" Foreground="#E5EAF3" VerticalAlignment="Center" />
                                     <CheckBox x:Name="HideFullscreenToggle" Style="{StaticResource FluentToggleStyle}" HorizontalAlignment="Right" Click="SettingToggle_Click" />
                                 </Grid>

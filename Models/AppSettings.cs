@@ -19,6 +19,8 @@ public sealed class AppSettings
     public bool ShowAntigravityClaudeGpt { get; set; } = true;
     public bool ShowCodex { get; set; } = true;
     public bool ShowTaskbarWidget { get; set; } = true;
+    public bool ShowTaskbarWindowLabels { get; set; } = true;
+    public bool SwapTaskbarWindowRows { get; set; } = false;
     public bool HideOnFullscreen { get; set; } = true;
     public bool LaunchAtStartup { get; set; } = false;
     public bool ShowBreakdown { get; set; } = true;

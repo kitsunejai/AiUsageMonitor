@@ -60,6 +60,24 @@ public static class Loc
         return isPrimary ? T("5時間枠", "5 hours") : T("7日間（週次）", "Weekly");
     }
 
+    public static string FormatShortWindowTag(TimeSpan duration, bool isPrimary)
+    {
+        var hours = Math.Round(duration.TotalHours);
+        if (hours == 5) return "5h";
+        if (Math.Abs(duration.TotalDays - 7) < 0.2) return "7d";
+        if (duration.TotalDays >= 1)
+        {
+            var d = (int)Math.Round(duration.TotalDays);
+            return $"{d}d";
+        }
+        if (hours >= 1)
+        {
+            var h = (int)hours;
+            return $"{h}h";
+        }
+        return isPrimary ? "5h" : "7d";
+    }
+
     // Availability status messages (re-evaluated live when language changes)
     public static (string Title, string Hint) GetAvailabilityText(ProviderUsage usage)
     {

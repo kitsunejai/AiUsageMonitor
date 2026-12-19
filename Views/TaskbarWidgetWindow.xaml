@@ -40,6 +40,8 @@
                 <MenuItem x:Name="MenuRefresh" Header="今すぐ更新" Click="MenuRefresh_Click" />
                 <Separator />
                 <MenuItem x:Name="MenuSettings" Header="設定" Click="MenuSettings_Click" />
+                <MenuItem x:Name="MenuToggleWindowLabels" Header="枠ラベル (5h / 7d) を表示" IsCheckable="True" Click="MenuToggleWindowLabels_Click" />
+                <MenuItem x:Name="MenuSwapWindowRows" Header="上下の段を入替 (7dを上 / 5hを下)" IsCheckable="True" Click="MenuSwapWindowRows_Click" />
                 <MenuItem x:Name="MenuHideWidget" Header="タスクバー表示を隠す" Click="MenuHideWidget_Click" />
                 <Separator />
                 <MenuItem x:Name="MenuExit" Header="終了" Click="MenuExit_Click" />
@@ -57,8 +59,28 @@
                                           Height="34"
                                           ProviderKind="{x:Static models:ProviderKind.Claude}"
                                           VerticalAlignment="Center" />
-                <StackPanel VerticalAlignment="Center" Margin="5,0,0,0" MinWidth="29">
+                <Grid VerticalAlignment="Center" Margin="5,0,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" MinWidth="29" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="ClaudeFiveTag"
+                               Grid.Row="0" Grid.Column="0"
+                               Text="5h"
+                               Margin="0,0,3,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#AAB4C6"
+                               LineHeight="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               Effect="{StaticResource TaskbarTextShadow}" />
                     <TextBlock x:Name="ClaudeFiveText"
+                               Grid.Row="0" Grid.Column="1"
                                Text="--%"
                                FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
                                FontSize="12.5"
@@ -68,7 +90,19 @@
                                LineHeight="15"
                                LineStackingStrategy="BlockLineHeight"
                                Effect="{StaticResource TaskbarTextShadow}" />
+                    <TextBlock x:Name="ClaudeSevenTag"
+                               Grid.Row="1" Grid.Column="0"
+                               Text="7d"
+                               Margin="0,0,3,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#949FB2"
+                               LineHeight="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               Effect="{StaticResource TaskbarTextShadow}" />
                     <TextBlock x:Name="ClaudeSevenText"
+                               Grid.Row="1" Grid.Column="1"
                                Text="--%"
                                FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
                                FontSize="12.5"
@@ -78,7 +112,7 @@
                                LineHeight="15"
                                LineStackingStrategy="BlockLineHeight"
                                Effect="{StaticResource TaskbarTextShadow}" />
-                </StackPanel>
+                </Grid>
             </StackPanel>
 
             <!-- 2. Antigravity (Gemini 群) -->
@@ -91,8 +125,28 @@
                                           Height="34"
                                           ProviderKind="{x:Static models:ProviderKind.AntigravityGemini}"
                                           VerticalAlignment="Center" />
-                <StackPanel VerticalAlignment="Center" Margin="5,0,0,0" MinWidth="29">
+                <Grid VerticalAlignment="Center" Margin="5,0,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" MinWidth="29" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="AgyGeminiFiveTag"
+                               Grid.Row="0" Grid.Column="0"
+                               Text="5h"
+                               Margin="0,0,3,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#AAB4C6"
+                               LineHeight="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               Effect="{StaticResource TaskbarTextShadow}" />
                     <TextBlock x:Name="AgyGeminiFiveText"
+                               Grid.Row="0" Grid.Column="1"
                                Text="--%"
                                FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
                                FontSize="12.5"
@@ -102,7 +156,19 @@
                                LineHeight="15"
                                LineStackingStrategy="BlockLineHeight"
                                Effect="{StaticResource TaskbarTextShadow}" />
+                    <TextBlock x:Name="AgyGeminiSevenTag"
+                               Grid.Row="1" Grid.Column="0"
+                               Text="7d"
+                               Margin="0,0,3,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#949FB2"
+                               LineHeight="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               Effect="{StaticResource TaskbarTextShadow}" />
                     <TextBlock x:Name="AgyGeminiSevenText"
+                               Grid.Row="1" Grid.Column="1"
                                Text="--%"
                                FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
                                FontSize="12.5"
@@ -112,7 +178,7 @@
                                LineHeight="15"
                                LineStackingStrategy="BlockLineHeight"
                                Effect="{StaticResource TaskbarTextShadow}" />
-                </StackPanel>
+                </Grid>
             </StackPanel>
 
             <!-- 3. Antigravity (Claude / GPT 群) -->
@@ -125,8 +191,28 @@
                                           Height="34"
                                           ProviderKind="{x:Static models:ProviderKind.AntigravityClaudeGpt}"
                                           VerticalAlignment="Center" />
-                <StackPanel VerticalAlignment="Center" Margin="5,0,0,0" MinWidth="29">
+                <Grid VerticalAlignment="Center" Margin="5,0,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" MinWidth="29" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="AgyClaudeGptFiveTag"
+                               Grid.Row="0" Grid.Column="0"
+                               Text="5h"
+                               Margin="0,0,3,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#AAB4C6"
+                               LineHeight="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               Effect="{StaticResource TaskbarTextShadow}" />
                     <TextBlock x:Name="AgyClaudeGptFiveText"
+                               Grid.Row="0" Grid.Column="1"
                                Text="--%"
                                FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
                                FontSize="12.5"
@@ -136,7 +222,19 @@
                                LineHeight="15"
                                LineStackingStrategy="BlockLineHeight"
                                Effect="{StaticResource TaskbarTextShadow}" />
+                    <TextBlock x:Name="AgyClaudeGptSevenTag"
+                               Grid.Row="1" Grid.Column="0"
+                               Text="7d"
+                               Margin="0,0,3,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#949FB2"
+                               LineHeight="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               Effect="{StaticResource TaskbarTextShadow}" />
                     <TextBlock x:Name="AgyClaudeGptSevenText"
+                               Grid.Row="1" Grid.Column="1"
                                Text="--%"
                                FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
                                FontSize="12.5"
@@ -146,7 +244,7 @@
                                LineHeight="15"
                                LineStackingStrategy="BlockLineHeight"
                                Effect="{StaticResource TaskbarTextShadow}" />
-                </StackPanel>
+                </Grid>
             </StackPanel>
 
             <!-- 4. Codex -->
@@ -159,8 +257,28 @@
                                           Height="34"
                                           ProviderKind="{x:Static models:ProviderKind.Codex}"
                                           VerticalAlignment="Center" />
-                <StackPanel VerticalAlignment="Center" Margin="5,0,0,0" MinWidth="29">
+                <Grid VerticalAlignment="Center" Margin="5,0,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" MinWidth="29" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="CodexFiveTag"
+                               Grid.Row="0" Grid.Column="0"
+                               Text="5h"
+                               Margin="0,0,3,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#AAB4C6"
+                               LineHeight="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               Effect="{StaticResource TaskbarTextShadow}" />
                     <TextBlock x:Name="CodexFiveText"
+                               Grid.Row="0" Grid.Column="1"
                                Text="--%"
                                FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
                                FontSize="12.5"
@@ -170,7 +288,19 @@
                                LineHeight="15"
                                LineStackingStrategy="BlockLineHeight"
                                Effect="{StaticResource TaskbarTextShadow}" />
+                    <TextBlock x:Name="CodexSevenTag"
+                               Grid.Row="1" Grid.Column="0"
+                               Text="7d"
+                               Margin="0,0,3,0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="#949FB2"
+                               LineHeight="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               Effect="{StaticResource TaskbarTextShadow}" />
                     <TextBlock x:Name="CodexSevenText"
+                               Grid.Row="1" Grid.Column="1"
                                Text="--%"
                                FontFamily="Segoe UI Variable Text, Segoe UI, Yu Gothic UI"
                                FontSize="12.5"
@@ -180,7 +310,7 @@
                                LineHeight="15"
                                LineStackingStrategy="BlockLineHeight"
                                Effect="{StaticResource TaskbarTextShadow}" />
-                </StackPanel>
+                </Grid>
             </StackPanel>
         </StackPanel>
     </Border>
