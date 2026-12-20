@@ -14,7 +14,7 @@ for **Claude Code**, **Google Antigravity (Gemini & Claude/GPT)**, and **OpenAI 
 
 <br />
 
-<img src="docs/images/taskbar-widget.png" alt="Windows 11 Taskbar Dual-Ring Widget" width="440" />
+<img src="docs/images/taskbar-widget.png" alt="Windows 11 Taskbar Dual-Ring Widget" width="380" />
 
 *Always-visible dual concentric rings docked cleanly next to your system tray.*
 
@@ -50,6 +50,7 @@ for **Claude Code**, **Google Antigravity (Gemini & Claude/GPT)**, and **OpenAI 
 - **White tick mark** — **Elapsed time pace marker** in the current window:
   - Fill **behind** the white tick → comfortable pace (*pts to spare*)
   - Fill **past** the white tick → burning ahead of pace (*pts above · estimated time until limit*)
+- **Optional labels & row swap** — Toggle small `5h` / `7d` (or dynamic e.g. `30d`) tags next to taskbar percentages and swap the top/bottom row order (`7d` top / `5h` bottom) from Settings or the widget's right-click menu.
 
 ---
 
@@ -71,7 +72,7 @@ Each provider can be independently toggled **ON / OFF** in Settings (hiding it f
 - **Lightweight Native Windows App** — Built with C# / WPF (.NET 10 LTS) for crisp high-DPI vector rendering and low memory footprint (no Electron).
 - **Windows 11 Fluent Dark Glass UI** — Native DWM Acrylic translucency, rounded corners, specular card borders, and dynamic color-coded pace badges (`Relaxed`, `On pace`, `Elevated`, `High pace`, `Near limit`).
 - **Bilingual UI (English / Japanese)** — Switch instantly between **Auto** (matches Windows language), **Japanese**, and **English** with no restart required.
-- **Smart Taskbar Docking** — Automatically hides during fullscreen games/videos, supports horizontal offset fine-tuning via slider, and includes a system tray icon menu.
+- **Smart Taskbar Docking** — Stays visible above the taskbar even when expanding or collapsing the system tray (`^`), hides instantly during fullscreen apps/videos (`F11` / games), recovers automatically if `explorer.exe` restarts, supports horizontal offset fine-tuning via slider, and includes a system tray icon menu.
 - **Optional 5h / 7d Window Labels & Row Swap** — Show small `5h` / `7d` tags next to each taskbar percentage (off by default), and swap the top/bottom rows so the weekly value comes first. Both toggles are in Settings and the widget's right-click menu.
 - **Used % / Remaining % Toggle** — Switch between showing consumed quota (`30% used`) or remaining capacity (`70% left`) across both the taskbar rings and popup bars.
 - **Seconds-Level Auto-Refresh** — Choose presets (`30s`, `60s`, `3m`, `5m`, `10m`) or enter any custom interval from `10` to `3600` seconds.
@@ -145,6 +146,7 @@ codex login
    - Visible providers (**Claude Code / Antigravity Gemini / Antigravity Claude・GPT / Codex**)
    - Auto-refresh interval (`30s`, `60s`, `3m`, `5m`, `10m`, or custom `10–3600s`)
    - Taskbar horizontal offset slider
+   - Taskbar display options (`Show 5h / 7d labels on taskbar`, `Swap taskbar rows (7d top / 5h bottom)`)
    - Hide in fullscreen, Launch at Windows startup, and Auto-check for updates
 
 ---
