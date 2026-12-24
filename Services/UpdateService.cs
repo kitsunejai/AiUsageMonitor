@@ -46,6 +46,8 @@ public sealed class UpdateService : IDisposable
     public const string RepoName = "AiUsageMonitor";
     public const string ReleasesPageUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases";
     private const string LatestReleaseApiUrl = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
+    // HttpClient.Timeout doesn't cover reading the body, so give up when no data arrives for this long.
+    private static readonly TimeSpan DownloadStallTimeout = TimeSpan.FromSeconds(30);
     private const string UpdateFailedMarkerName = "update_failed.txt";
 
     private static string AppDataDir =>
@@ -263,7 +265,7 @@ public sealed class UpdateService : IDisposable
         }
         finally
         {
-            _opLock.Release();
+            ReleaseOpLock();
         }
     }
 
@@ -318,10 +320,24 @@ public sealed class UpdateService : IDisposable
                 var buffer = new byte[81920];
                 long readTotal = 0;
                 int lastReportedPct = -1;
+                using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
                 while (true)
                 {
-                    var read = await netStream.ReadAsync(buffer, ct);
+                    stallCts.CancelAfter(DownloadStallTimeout);
+                    int read;
+                    try
+                    {
+                        read = await netStream.ReadAsync(buffer, stallCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        State = UpdateState.Error;
+                        StatusMessage = Loc.T("ダウンロードが途中で止まりました。通信環境を確認して、もう一度お試しください",
+                                              "The download stalled. Check your connection and try again");
+                        StateChanged?.Invoke();
+                        return false;
+                    }
                     if (read == 0) break;
                     await fileStream.WriteAsync(buffer.AsMemory(0, read), ct);
                     readTotal += read;
@@ -429,8 +445,14 @@ public sealed class UpdateService : IDisposable
         }
         finally
         {
-            _opLock.Release();
+            ReleaseOpLock();
         }
+    }
+
+    // Applying an update shuts the app down (and disposes this service) before the caller's finally block runs.
+    private void ReleaseOpLock()
+    {
+        try { _opLock.Release(); } catch (ObjectDisposedException) { }
     }
 
     public void OpenReleasePage()

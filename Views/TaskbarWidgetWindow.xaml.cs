@@ -20,6 +20,7 @@ public partial class TaskbarWidgetWindow : Window
     private readonly DispatcherTimer _dockTimer;
     private IntPtr _hwnd;
     private bool _isHiddenByFullscreen;
+    private DateTime _lastDisplayUpdateUtc;
     private IntPtr _foregroundHook;
     private IntPtr _shellHook;
     private uint _shellHookPid;
@@ -281,8 +282,20 @@ public partial class TaskbarWidgetWindow : Window
         ApplyProviderToRing(_coordinator.AntigravityClaudeGptUsage, showRemaining, showLabels, swapRows, now, AgyClaudeGptRing, AgyClaudeGptFiveTag, AgyClaudeGptFiveText, AgyClaudeGptSevenTag, AgyClaudeGptSevenText);
         ApplyProviderToRing(_coordinator.CodexUsage, showRemaining, showLabels, swapRows, now, CodexRing, CodexFiveTag, CodexFiveText, CodexSevenTag, CodexSevenText);
 
+        // Dim providers whose latest fetch failed, so a cached value isn't mistaken for a current one.
+        ClaudePanel.Opacity = GetPanelOpacity(_coordinator.ClaudeUsage);
+        AgyGeminiPanel.Opacity = GetPanelOpacity(_coordinator.AntigravityGeminiUsage);
+        AgyClaudeGptPanel.Opacity = GetPanelOpacity(_coordinator.AntigravityClaudeGptUsage);
+        CodexPanel.Opacity = GetPanelOpacity(_coordinator.CodexUsage);
+
+        _lastDisplayUpdateUtc = DateTime.UtcNow;
         UpdateVisibilityAndLayout();
     }
+
+    private static double GetPanelOpacity(ProviderUsage usage) => usage.IsStale ? 0.55 : 1.0;
+
+    private static string StaleHint(ProviderUsage usage) =>
+        usage.IsStale ? "\n" + Loc.GetCacheNotice(usage.StatusMessage) : string.Empty;
 
     private static void ApplyProviderToRing(
         ProviderUsage usage,
@@ -316,40 +329,46 @@ public partial class TaskbarWidgetWindow : Window
             ? Loc.FormatShortWindowTag(usage.SevenDay.WindowDuration, isPrimary: false)
             : "7d";
 
+        // Values from before a window reset no longer apply, so they are shown as "--%".
+        var five = usage.CurrentWindow(usage.FiveHour, now);
+        var seven = usage.CurrentWindow(usage.SevenDay, now);
+
         if (usage.HasData)
         {
-            if (usage.FiveHour != null)
+            if (five != null)
             {
-                var m5 = PaceCalculator.Calculate(usage.FiveHour, now);
-                ring.OuterPercent = usage.FiveHour.EffectivePercent;
-                ring.OuterPaceFraction = usage.FiveHour.ResetsAt.HasValue ? m5.ElapsedFraction : null;
+                var m5 = PaceCalculator.Calculate(five, now);
+                ring.OuterPercent = five.EffectivePercent;
+                ring.OuterPaceFraction = five.ResetsAt.HasValue ? m5.ElapsedFraction : null;
                 ring.OuterLevel = m5.Level;
-                var displayPct = showRemaining ? Math.Clamp(100 - usage.FiveHour.DisplayPercent, 0, 100) : usage.FiveHour.DisplayPercent;
+                var displayPct = showRemaining ? Math.Clamp(100 - five.DisplayPercent, 0, 100) : five.DisplayPercent;
                 fiveText.Text = $"{displayPct}%";
-                fiveText.Foreground = GetPercentTextBrush(usage.FiveHour.EffectivePercent, m5.Level, isPrimary: true);
+                fiveText.Foreground = GetPercentTextBrush(five.EffectivePercent, m5.Level, isPrimary: true);
             }
             else
             {
                 ring.OuterPercent = 0;
                 ring.OuterPaceFraction = null;
+                ring.OuterLevel = PaceLevel.Unknown;
                 fiveText.Text = "--%";
                 fiveText.Foreground = new SolidColorBrush(Color.FromRgb(159, 168, 186));
             }
 
-            if (usage.SevenDay != null)
+            if (seven != null)
             {
-                var m7 = PaceCalculator.Calculate(usage.SevenDay, now);
-                ring.InnerPercent = usage.SevenDay.EffectivePercent;
-                ring.InnerPaceFraction = usage.SevenDay.ResetsAt.HasValue ? m7.ElapsedFraction : null;
+                var m7 = PaceCalculator.Calculate(seven, now);
+                ring.InnerPercent = seven.EffectivePercent;
+                ring.InnerPaceFraction = seven.ResetsAt.HasValue ? m7.ElapsedFraction : null;
                 ring.InnerLevel = m7.Level;
-                var displayPct = showRemaining ? Math.Clamp(100 - usage.SevenDay.DisplayPercent, 0, 100) : usage.SevenDay.DisplayPercent;
+                var displayPct = showRemaining ? Math.Clamp(100 - seven.DisplayPercent, 0, 100) : seven.DisplayPercent;
                 sevenText.Text = $"{displayPct}%";
-                sevenText.Foreground = GetPercentTextBrush(usage.SevenDay.EffectivePercent, m7.Level, isPrimary: false);
+                sevenText.Foreground = GetPercentTextBrush(seven.EffectivePercent, m7.Level, isPrimary: false);
             }
             else
             {
                 ring.InnerPercent = 0;
                 ring.InnerPaceFraction = null;
+                ring.InnerLevel = PaceLevel.Unknown;
                 sevenText.Text = "--%";
                 sevenText.Foreground = new SolidColorBrush(Color.FromRgb(133, 144, 163));
             }
@@ -437,6 +456,12 @@ public partial class TaskbarWidgetWindow : Window
         {
             Win32Interop.EnsureTopMostNoActivate(_hwnd);
         }
+
+        // Keep the pace marks and window resets current between fetches.
+        if (DateTime.UtcNow - _lastDisplayUpdateUtc >= TimeSpan.FromSeconds(30))
+        {
+            UpdateUsageDisplay();
+        }
     }
 
     public void PositionOnTaskbar()
@@ -520,10 +545,10 @@ public partial class TaskbarWidgetWindow : Window
             ? Loc.T($"残り表示・外周: 5時間 / 内周: 7日間（{rowHint}）", $"Remaining · Outer: 5h / Inner: Weekly ({rowHint})")
             : Loc.T($"使用済み表示・外周: 5時間 / 内周: 7日間（{rowHint}）", $"Used · Outer: 5h / Inner: Weekly ({rowHint})");
 
-        ClaudePanel.ToolTip = $"Claude Code ({modeHint})";
-        AgyGeminiPanel.ToolTip = $"{Loc.T("Antigravity Gemini 群", "Antigravity Gemini")} ({modeHint})";
-        AgyClaudeGptPanel.ToolTip = $"{Loc.T("Antigravity Claude / GPT 群", "Antigravity Claude / GPT")} ({modeHint})";
-        CodexPanel.ToolTip = $"Codex ({modeHint})";
+        ClaudePanel.ToolTip = $"Claude Code ({modeHint})" + StaleHint(_coordinator.ClaudeUsage);
+        AgyGeminiPanel.ToolTip = $"{Loc.T("Antigravity Gemini 群", "Antigravity Gemini")} ({modeHint})" + StaleHint(_coordinator.AntigravityGeminiUsage);
+        AgyClaudeGptPanel.ToolTip = $"{Loc.T("Antigravity Claude / GPT 群", "Antigravity Claude / GPT")} ({modeHint})" + StaleHint(_coordinator.AntigravityClaudeGptUsage);
+        CodexPanel.ToolTip = $"Codex ({modeHint})" + StaleHint(_coordinator.CodexUsage);
     }
 
     private void MenuOpenPopup_Click(object sender, RoutedEventArgs e) => WidgetClicked?.Invoke();

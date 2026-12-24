@@ -77,6 +77,37 @@ public sealed class ProviderUsage
     public bool IsStaleTokenExpired { get; init; }
 
     public bool HasData => Availability == ProviderAvailability.Available && (FiveHour != null || SevenDay != null);
+
+    /// <summary>True when this is a previously fetched value shown because the latest fetch didn't succeed.</summary>
+    public bool IsStale => HasData && !string.IsNullOrWhiteSpace(StatusMessage);
+
+    /// <summary>
+    /// True when the window was reset after this data was fetched, so its percentage no longer applies.
+    /// Data fetched after the reset time is trusted even if the API still reports an old reset time.
+    /// </summary>
+    public bool IsWindowExpired(QuotaWindow? window, DateTimeOffset now) =>
+        window?.ResetsAt is { } resetsAt && resetsAt <= now &&
+        LastUpdated is { } fetchedAt && fetchedAt < resetsAt;
+
+    /// <summary>The window if its value still applies, otherwise null.</summary>
+    public QuotaWindow? CurrentWindow(QuotaWindow? window, DateTimeOffset now) =>
+        IsWindowExpired(window, now) ? null : window;
+
+    /// <summary>Copy of this usage marked as a cached (stale) value. LastUpdated keeps the original fetch time.</summary>
+    public ProviderUsage AsCached(string statusMessage, bool isTokenExpired = false) => new()
+    {
+        Kind = Kind,
+        DisplayName = DisplayName,
+        PlanLabel = PlanLabel,
+        Availability = Availability,
+        StatusMessage = statusMessage,
+        FiveHour = FiveHour,
+        SevenDay = SevenDay,
+        ModelGroups = ModelGroups,
+        WeeklyBreakdown = WeeklyBreakdown,
+        LastUpdated = LastUpdated,
+        IsStaleTokenExpired = isTokenExpired
+    };
 }
 
 public sealed class PaceMetrics

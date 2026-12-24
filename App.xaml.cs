@@ -141,27 +141,33 @@ public partial class App : System.Windows.Application
         var rem = s.ShowRemaining;
         var parts = new System.Collections.Generic.List<string>();
 
-        int Fmt(int used) => rem ? Math.Clamp(100 - used, 0, 100) : used;
+        var now = DateTimeOffset.UtcNow;
+        string Fmt(Models.ProviderUsage u, Models.QuotaWindow? w)
+        {
+            if (u.CurrentWindow(w, now) is not { } current) return "--";
+            var used = current.DisplayPercent;
+            return (rem ? Math.Clamp(100 - used, 0, 100) : used).ToString();
+        }
 
         if (s.ShowClaude)
         {
             var c = _coordinator.ClaudeUsage;
-            parts.Add(c.HasData ? $"CL {Fmt(c.FiveHour?.DisplayPercent ?? 0)}/{Fmt(c.SevenDay?.DisplayPercent ?? 0)}%" : "CL --");
+            parts.Add(c.HasData ? $"CL {Fmt(c, c.FiveHour)}/{Fmt(c, c.SevenDay)}%" : "CL --");
         }
         if (s.ShowAntigravityGemini)
         {
             var g = _coordinator.AntigravityGeminiUsage;
-            parts.Add(g.HasData ? $"GM {Fmt(g.FiveHour?.DisplayPercent ?? 0)}/{Fmt(g.SevenDay?.DisplayPercent ?? 0)}%" : "GM --");
+            parts.Add(g.HasData ? $"GM {Fmt(g, g.FiveHour)}/{Fmt(g, g.SevenDay)}%" : "GM --");
         }
         if (s.ShowAntigravityClaudeGpt)
         {
             var cg = _coordinator.AntigravityClaudeGptUsage;
-            parts.Add(cg.HasData ? $"AG {Fmt(cg.FiveHour?.DisplayPercent ?? 0)}/{Fmt(cg.SevenDay?.DisplayPercent ?? 0)}%" : "AG --");
+            parts.Add(cg.HasData ? $"AG {Fmt(cg, cg.FiveHour)}/{Fmt(cg, cg.SevenDay)}%" : "AG --");
         }
         if (s.ShowCodex)
         {
             var cx = _coordinator.CodexUsage;
-            parts.Add(cx.HasData ? $"CX {Fmt(cx.FiveHour?.DisplayPercent ?? 0)}/{Fmt(cx.SevenDay?.DisplayPercent ?? 0)}%" : "CX --");
+            parts.Add(cx.HasData ? $"CX {Fmt(cx, cx.FiveHour)}/{Fmt(cx, cx.SevenDay)}%" : "CX --");
         }
 
         _trayIconService.UpdateTooltip(parts.Count > 0 ? string.Join(" | ", parts) : Loc.AppTitle);
