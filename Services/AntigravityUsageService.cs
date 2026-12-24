@@ -94,7 +94,7 @@ public sealed class AntigravityUsageService
 
             if (_lastGoodResult != null)
             {
-                return _lastGoodResult;
+                return BuildCachedSplit(_lastGoodResult);
             }
 
             return CreateUnavailableSplit(
@@ -112,7 +112,7 @@ public sealed class AntigravityUsageService
         catch (Exception ex)
         {
             if (_lastGoodResult != null)
-                return _lastGoodResult;
+                return BuildCachedSplit(_lastGoodResult);
 
             return CreateUnavailableSplit(
                 ProviderAvailability.Error,
@@ -120,6 +120,13 @@ public sealed class AntigravityUsageService
                 ex.Message,
                 includeInstallAction: false);
         }
+    }
+
+    // Mark cached values so the UI doesn't present them as current. Groups without data are kept as they are.
+    private static AntigravitySplitResult BuildCachedSplit(AntigravitySplitResult last)
+    {
+        static ProviderUsage Mark(ProviderUsage u) => u.HasData ? u.AsCached("fetch_failed_cached") : u;
+        return new AntigravitySplitResult(Mark(last.GeminiUsage), Mark(last.ClaudeGptUsage));
     }
 
     private static AntigravitySplitResult BuildSplitResult(List<ModelGroupQuota> groups)

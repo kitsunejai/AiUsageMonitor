@@ -32,9 +32,9 @@ public sealed class CodexUsageService : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
 
-        if (!force && now < _rateLimitedUntil && _lastGoodUsage != null)
+        if (!force && now < _rateLimitedUntil)
         {
-            return _lastGoodUsage;
+            return BuildRateLimited();
         }
 
         var authPath = GetAuthFilePath();
@@ -120,33 +120,13 @@ public sealed class CodexUsageService : IDisposable
 
             if (res.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                var retryAfter = res.Headers.RetryAfter?.Delta ?? TimeSpan.FromMinutes(5);
+                var retryAfter = res.Headers.RetryAfter?.Delta
+                                 ?? (res.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow)
+                                 ?? TimeSpan.FromMinutes(5);
                 if (retryAfter < TimeSpan.FromMinutes(1)) retryAfter = TimeSpan.FromMinutes(2);
                 _rateLimitedUntil = DateTimeOffset.UtcNow + retryAfter;
 
-                if (_lastGoodUsage != null)
-                {
-                    return new ProviderUsage
-                    {
-                        Kind = ProviderKind.Codex,
-                        DisplayName = "Codex",
-                        PlanLabel = _lastGoodUsage.PlanLabel,
-                        Availability = ProviderAvailability.Available,
-                        FiveHour = _lastGoodUsage.FiveHour,
-                        SevenDay = _lastGoodUsage.SevenDay,
-                        LastUpdated = _lastGoodUsage.LastUpdated,
-                        StatusMessage = "API取得制限中のためキャッシュを表示中"
-                    };
-                }
-
-                return new ProviderUsage
-                {
-                    Kind = ProviderKind.Codex,
-                    DisplayName = "Codex",
-                    Availability = ProviderAvailability.RateLimited,
-                    StatusMessage = "一時的にレート制限中です",
-                    DetailHint = "数分後に自動で再取得します。"
-                };
+                return BuildRateLimited();
             }
 
             if (res.StatusCode == HttpStatusCode.Unauthorized || res.StatusCode == HttpStatusCode.Forbidden)
@@ -205,6 +185,7 @@ public sealed class CodexUsageService : IDisposable
             };
 
             _lastGoodUsage = usage;
+            _rateLimitedUntil = DateTimeOffset.MinValue;
             return usage;
         }
         catch (OperationCanceledException)
@@ -215,17 +196,7 @@ public sealed class CodexUsageService : IDisposable
         {
             if (_lastGoodUsage != null)
             {
-                return new ProviderUsage
-                {
-                    Kind = ProviderKind.Codex,
-                    DisplayName = "Codex",
-                    PlanLabel = _lastGoodUsage.PlanLabel,
-                    Availability = ProviderAvailability.Available,
-                    FiveHour = _lastGoodUsage.FiveHour,
-                    SevenDay = _lastGoodUsage.SevenDay,
-                    LastUpdated = _lastGoodUsage.LastUpdated,
-                    StatusMessage = "通信エラーのため前回値を表示中"
-                };
+                return _lastGoodUsage.AsCached("通信エラーのため前回値を表示中");
             }
 
             return new ProviderUsage
@@ -237,6 +208,23 @@ public sealed class CodexUsageService : IDisposable
                 DetailHint = ex.Message
             };
         }
+    }
+
+    private ProviderUsage BuildRateLimited()
+    {
+        if (_lastGoodUsage != null)
+        {
+            return _lastGoodUsage.AsCached("API取得制限中のためキャッシュを表示中");
+        }
+
+        return new ProviderUsage
+        {
+            Kind = ProviderKind.Codex,
+            DisplayName = "Codex",
+            Availability = ProviderAvailability.RateLimited,
+            StatusMessage = "一時的にレート制限中です",
+            DetailHint = "数分後に自動で再取得します。"
+        };
     }
 
     private static string GetAuthFilePath()

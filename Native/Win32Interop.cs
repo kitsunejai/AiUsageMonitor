@@ -9,6 +9,9 @@ public static class Win32Interop
     public const int WS_EX_TOOLWINDOW = 0x00000080;
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const int WS_EX_TOPMOST = 0x00000008;
+    public const int WS_EX_TRANSPARENT = 0x00000020;
+    public const int GWL_STYLE = -16;
+    public const int WS_CAPTION = 0x00C00000;
 
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public const uint SWP_NOSIZE = 0x0001;
@@ -83,6 +86,32 @@ public static class Win32Interop
     [DllImport("user32.dll")]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+    [DllImport("user32.dll")]
+    public static extern bool IsZoomed(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+    private const int DWMWA_CLOAKED = 14;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct APPBARDATA
+    {
+        public uint cbSize;
+        public IntPtr hWnd;
+        public uint uCallbackMessage;
+        public uint uEdge;
+        public RECT rc;
+        public IntPtr lParam;
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern IntPtr SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
+    private const uint ABM_GETSTATE = 0x00000004;
+    private const long ABS_AUTOHIDE = 0x0000001;
+
     [DllImport("shell32.dll")]
     public static extern int SHQueryUserNotificationState(out QUERY_USER_NOTIFICATION_STATE pquns);
 
@@ -136,6 +165,8 @@ public static class Win32Interop
         "SearchApp", "ShellHost", "TextInputHost"
     };
 
+    private static bool IsFileExplorerClass(string className) => className is "CabinetWClass" or "ExploreWClass";
+
     private static bool IsShellWindow(IntPtr hwnd, out string className, out string processName)
     {
         var sb = new System.Text.StringBuilder(128);
@@ -145,6 +176,10 @@ public static class Win32Interop
 
         if (Array.IndexOf(ShellWindowClasses, className) >= 0)
             return true;
+
+        // File Explorer runs in explorer.exe but is an ordinary app window that can go fullscreen (F11).
+        if (IsFileExplorerClass(className))
+            return false;
 
         try
         {
@@ -252,6 +287,48 @@ public static class Win32Interop
         return false;
     }
 
+    // Geometry is checked first because it is cheap; this also runs while a window is being dragged.
+    private static bool IsFullscreenAppWindow(IntPtr hwnd, RECT monitor)
+    {
+        if (!GetWindowRect(hwnd, out var r)) return false;
+        if (r.Left > monitor.Left || r.Top > monitor.Top || r.Right < monitor.Right || r.Bottom < monitor.Bottom)
+            return false;
+
+        // With an auto-hide taskbar, an ordinary maximized window also covers the whole monitor.
+        if (IsZoomed(hwnd) && (GetWindowLong(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION && IsTaskbarAutoHide())
+            return false;
+
+        if (IsShellWindow(hwnd, out var className, out _)) return false;
+        if (IsFileExplorerClass(className)) return true;
+
+        var owner = GetAncestor(hwnd, GA_ROOTOWNER);
+        return owner == IntPtr.Zero || owner == hwnd || !IsShellWindow(owner, out _, out _);
+    }
+
+    // Walks the windows above the taskbar in Z-order, ignoring hidden, cloaked and click-through overlay windows.
+    private static bool IsTaskbarCoveredByFullscreenApp(IntPtr trayHwnd, IntPtr monitorHandle, RECT monitor)
+    {
+        const int overlayStyles = WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        var cur = trayHwnd;
+        for (int i = 0; i < 500; i++)
+        {
+            cur = GetWindow(cur, GW_HWNDPREV);
+            if (cur == IntPtr.Zero) return false;
+            if (!IsWindowVisible(cur) || IsIconic(cur)) continue;
+            if ((GetWindowLong(cur, GWL_EXSTYLE) & overlayStyles) != 0) continue;
+            if (DwmGetWindowAttribute(cur, DWMWA_CLOAKED, out var cloaked, sizeof(int)) == 0 && cloaked != 0) continue;
+            if (MonitorFromWindow(cur, MONITOR_DEFAULTTONEAREST) != monitorHandle) continue;
+            if (IsFullscreenAppWindow(cur, monitor)) return true;
+        }
+        return false;
+    }
+
+    private static bool IsTaskbarAutoHide()
+    {
+        var data = new APPBARDATA { cbSize = (uint)Marshal.SizeOf<APPBARDATA>() };
+        return ((long)SHAppBarMessage(ABM_GETSTATE, ref data) & ABS_AUTOHIDE) != 0;
+    }
+
     public static bool IsFullscreenAppActiveOnPrimaryMonitor()
     {
         try
@@ -265,29 +342,18 @@ public static class Win32Interop
                 }
             }
 
-            var fg = GetForegroundWindow();
-            if (fg == IntPtr.Zero) return false;
-
-            if (IsShellWindow(fg, out _, out _))
-                return false;
-
-            var owner = GetAncestor(fg, GA_ROOTOWNER);
-            if (owner != IntPtr.Zero && owner != fg && IsShellWindow(owner, out _, out _))
-                return false;
-
             var trayHwnd = FindWindow("Shell_TrayWnd", null);
+            if (trayHwnd == IntPtr.Zero) return false;
             var primaryMon = MonitorFromWindow(trayHwnd, MONITOR_DEFAULTTONEAREST);
-            var fgMon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-            if (fgMon != primaryMon) return false;
-
-            if (!GetWindowRect(fg, out var fgRect)) return false;
             var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
             if (!GetMonitorInfo(primaryMon, ref mi)) return false;
 
-            return fgRect.Left <= mi.rcMonitor.Left &&
-                   fgRect.Top <= mi.rcMonitor.Top &&
-                   fgRect.Right >= mi.rcMonitor.Right &&
-                   fgRect.Bottom >= mi.rcMonitor.Bottom;
+            var fg = GetForegroundWindow();
+            if (fg != IntPtr.Zero && MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == primaryMon)
+                return IsFullscreenAppWindow(fg, mi.rcMonitor);
+
+            // The user is working on another monitor: a fullscreen video/game may still cover this taskbar.
+            return IsTaskbarCoveredByFullscreenApp(trayHwnd, primaryMon, mi.rcMonitor);
         }
         catch
         {

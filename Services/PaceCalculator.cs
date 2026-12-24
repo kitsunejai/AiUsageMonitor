@@ -72,8 +72,10 @@ public static class PaceCalculator
     {
         if (!usage.HasData) return PaceLevel.Unknown;
 
-        var fiveLevel = usage.FiveHour != null ? Calculate(usage.FiveHour, now).Level : PaceLevel.Unknown;
-        var sevenLevel = usage.SevenDay != null ? Calculate(usage.SevenDay, now).Level : PaceLevel.Unknown;
+        var five = usage.CurrentWindow(usage.FiveHour, now);
+        var seven = usage.CurrentWindow(usage.SevenDay, now);
+        var fiveLevel = five != null ? Calculate(five, now).Level : PaceLevel.Unknown;
+        var sevenLevel = seven != null ? Calculate(seven, now).Level : PaceLevel.Unknown;
 
         return (PaceLevel)Math.Max((int)fiveLevel, (int)sevenLevel);
     }

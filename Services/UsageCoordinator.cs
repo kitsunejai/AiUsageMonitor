@@ -126,7 +126,7 @@ public sealed class UsageCoordinator : IDisposable
                 {
                     var res = await _claudeService.FetchAsync(force, ct);
                     ClaudeUsage = res;
-                    LastUpdated = DateTimeOffset.UtcNow;
+                    MarkUpdatedIfFresh(res);
                     StateChanged?.Invoke();
                 }, ct));
             }
@@ -138,7 +138,7 @@ public sealed class UsageCoordinator : IDisposable
                     var split = await _antigravityService.FetchAllGroupsAsync(ct);
                     AntigravityGeminiUsage = split.GeminiUsage;
                     AntigravityClaudeGptUsage = split.ClaudeGptUsage;
-                    LastUpdated = DateTimeOffset.UtcNow;
+                    MarkUpdatedIfFresh(split.GeminiUsage, split.ClaudeGptUsage);
                     StateChanged?.Invoke();
                 }, ct));
             }
@@ -149,7 +149,7 @@ public sealed class UsageCoordinator : IDisposable
                 {
                     var res = await _codexService.FetchAsync(force, ct);
                     CodexUsage = res;
-                    LastUpdated = DateTimeOffset.UtcNow;
+                    MarkUpdatedIfFresh(res);
                     StateChanged?.Invoke();
                 }, ct));
             }
@@ -170,8 +170,8 @@ public sealed class UsageCoordinator : IDisposable
         finally
         {
             IsRefreshing = false;
-            _refreshLock.Release();
-            StateChanged?.Invoke();
+            ReleaseRefreshLock();
+            if (!_disposed) StateChanged?.Invoke();
         }
     }
 
@@ -249,7 +249,7 @@ public sealed class UsageCoordinator : IDisposable
 
             var res = await _claudeService.FetchAsync(force: true, ct);
             ClaudeUsage = res;
-            LastUpdated = DateTimeOffset.UtcNow;
+            MarkUpdatedIfFresh(res);
             StateChanged?.Invoke();
         }
         catch (OperationCanceledException)
@@ -264,9 +264,28 @@ public sealed class UsageCoordinator : IDisposable
         {
             if (lockAcquired)
             {
-                _refreshLock.Release();
+                ReleaseRefreshLock();
             }
         }
+    }
+
+    // "Last updated" only advances on a real fetch, not when cached or error results are shown.
+    private void MarkUpdatedIfFresh(params ProviderUsage[] results)
+    {
+        foreach (var r in results)
+        {
+            if (r.HasData && !r.IsStale)
+            {
+                LastUpdated = DateTimeOffset.UtcNow;
+                return;
+            }
+        }
+    }
+
+    // The lock may already be disposed when the app exits during a refresh.
+    private void ReleaseRefreshLock()
+    {
+        try { _refreshLock.Release(); } catch (ObjectDisposedException) { }
     }
 
     public void Dispose()

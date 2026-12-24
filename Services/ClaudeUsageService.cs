@@ -40,9 +40,9 @@ public sealed class ClaudeUsageService : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
 
-        if (!force && now < _rateLimitedUntil && _lastGoodUsage != null)
+        if (!force && now < _rateLimitedUntil)
         {
-            return _lastGoodUsage;
+            return BuildRateLimited(planLabel: null);
         }
 
         var credPath = GetCredentialsPath();
@@ -196,24 +196,13 @@ public sealed class ClaudeUsageService : IDisposable
     {
         if (res.StatusCode == HttpStatusCode.TooManyRequests)
         {
-            var retryAfter = res.Headers.RetryAfter?.Delta ?? TimeSpan.FromMinutes(5);
+            var retryAfter = res.Headers.RetryAfter?.Delta
+                             ?? (res.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow)
+                             ?? TimeSpan.FromMinutes(5);
             if (retryAfter < TimeSpan.FromMinutes(1)) retryAfter = TimeSpan.FromMinutes(2);
             _rateLimitedUntil = DateTimeOffset.UtcNow + retryAfter;
 
-            if (_lastGoodUsage != null)
-            {
-                return BuildCachedUsage(_lastGoodUsage, "API取得制限中のためキャッシュを表示中", isTokenExpired: false);
-            }
-
-            return new ProviderUsage
-            {
-                Kind = ProviderKind.Claude,
-                DisplayName = "Claude Code",
-                PlanLabel = planLabel,
-                Availability = ProviderAvailability.RateLimited,
-                StatusMessage = "一時的にレート制限中です",
-                DetailHint = "数分後に自動で再取得します。"
-            };
+            return BuildRateLimited(planLabel);
         }
 
         res.EnsureSuccessStatusCode();
@@ -277,6 +266,7 @@ public sealed class ClaudeUsageService : IDisposable
         };
 
         _lastGoodUsage = usage;
+        _rateLimitedUntil = DateTimeOffset.MinValue;
         return usage;
     }
 
@@ -311,22 +301,26 @@ public sealed class ClaudeUsageService : IDisposable
         };
     }
 
-    private static ProviderUsage BuildCachedUsage(ProviderUsage cached, string statusMessage, bool isTokenExpired)
+    private ProviderUsage BuildRateLimited(string? planLabel)
     {
+        if (_lastGoodUsage != null)
+        {
+            return BuildCachedUsage(_lastGoodUsage, "API取得制限中のためキャッシュを表示中", isTokenExpired: false);
+        }
+
         return new ProviderUsage
         {
             Kind = ProviderKind.Claude,
-            DisplayName = cached.DisplayName,
-            PlanLabel = cached.PlanLabel,
-            Availability = ProviderAvailability.Available,
-            FiveHour = cached.FiveHour,
-            SevenDay = cached.SevenDay,
-            WeeklyBreakdown = cached.WeeklyBreakdown,
-            LastUpdated = cached.LastUpdated,
-            StatusMessage = statusMessage,
-            IsStaleTokenExpired = isTokenExpired
+            DisplayName = "Claude Code",
+            PlanLabel = planLabel,
+            Availability = ProviderAvailability.RateLimited,
+            StatusMessage = "一時的にレート制限中です",
+            DetailHint = "数分後に自動で再取得します。"
         };
     }
+
+    private static ProviderUsage BuildCachedUsage(ProviderUsage cached, string statusMessage, bool isTokenExpired) =>
+        cached.AsCached(statusMessage, isTokenExpired);
 
     private static bool HasValidRefreshToken(CredentialsSnapshot creds, DateTimeOffset now)
     {

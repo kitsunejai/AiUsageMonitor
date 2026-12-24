@@ -163,6 +163,8 @@ public static class Loc
         if (string.IsNullOrWhiteSpace(rawStatus)) return string.Empty;
         if (rawStatus.Equals("token_expired_cached", StringComparison.Ordinal))
             return T("※ トークン期限切れのため前回値を表示中（Claude Code 起動で自動復帰）", "* Token expired; showing cached data (open Claude Code to resume)");
+        if (rawStatus.Equals("fetch_failed_cached", StringComparison.Ordinal))
+            return T("※ 取得に失敗したため前回値を表示中", "* Fetch failed; showing cached data");
         if (rawStatus.Contains("rate_limit", StringComparison.OrdinalIgnoreCase) || rawStatus.Contains("制限"))
             return T("※ API取得制限中のためキャッシュを表示中", "* Rate limited; showing cached data");
         if (rawStatus.Contains("error", StringComparison.OrdinalIgnoreCase) || rawStatus.Contains("通信"))

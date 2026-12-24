@@ -66,8 +66,8 @@ public partial class ProviderCardControl : UserControl
                 ApplyBadgeStyle(PaceCalculator.GetBadgeText(overall), overall);
             }
 
-            RenderWindowRow(usage.FiveHour, isPrimary: true, showRemaining, now, FiveLabelText, FiveResetText, FiveBar, FiveUsedText, FivePaceText);
-            RenderWindowRow(usage.SevenDay, isPrimary: false, showRemaining, now, SevenLabelText, SevenResetText, SevenBar, SevenUsedText, SevenPaceText);
+            RenderWindowRow(usage, usage.FiveHour, isPrimary: true, showRemaining, now, FiveLabelText, FiveResetText, FiveBar, FiveUsedText, FivePaceText);
+            RenderWindowRow(usage, usage.SevenDay, isPrimary: false, showRemaining, now, SevenLabelText, SevenResetText, SevenBar, SevenUsedText, SevenPaceText);
 
             if (showBreakdown && usage.WeeklyBreakdown.Count > 0)
             {
@@ -152,6 +152,7 @@ public partial class ProviderCardControl : UserControl
     }
 
     private static void RenderWindowRow(
+        ProviderUsage usage,
         QuotaWindow? window,
         bool isPrimary,
         bool showRemaining,
@@ -166,9 +167,12 @@ public partial class ProviderCardControl : UserControl
             ? Loc.FormatWindowLabel(window.WindowDuration, isPrimary)
             : (isPrimary ? Loc.T("5時間枠", "5 hours") : Loc.T("7日間（週次）", "Weekly"));
 
-        if (window == null)
+        var expired = usage.IsWindowExpired(window, now);
+        if (window == null || expired)
         {
-            resetText.Text = Loc.T("データなし", "No data");
+            resetText.Text = expired
+                ? Loc.T("リセット済み・更新待ち", "Reset; waiting for update")
+                : Loc.T("データなし", "No data");
             bar.Percent = 0;
             bar.PaceFraction = null;
             bar.PaceLevel = PaceLevel.Unknown;
