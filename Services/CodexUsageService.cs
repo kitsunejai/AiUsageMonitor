@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,66 +41,55 @@ public sealed class CodexUsageService : IDisposable
         var authPath = GetAuthFilePath();
         if (!File.Exists(authPath))
         {
+            _lastGoodUsage = null;
             return new ProviderUsage
             {
                 Kind = ProviderKind.Codex,
                 DisplayName = "Codex",
                 Availability = ProviderAvailability.NotInstalled,
-                StatusMessage = "Codex CLI の認証情報が見つかりません",
-                DetailHint = "Codex CLI をインストールして `codex login` でログインすると自動連携されます。",
                 InstallCommand = InstallCommand,
                 DocsUrl = DocsUrl
             };
         }
 
-        string? accessToken = null;
-        string? accountId = null;
-        bool hasApiKeyOnly = false;
+        string? accessToken;
+        string? accountId;
+        bool hasApiKeyOnly;
 
         try
         {
-            var raw = await File.ReadAllTextAsync(authPath, ct);
-            using var doc = JsonDocument.Parse(raw);
-            var root = doc.RootElement;
-
-            if (root.TryGetProperty("tokens", out var tokens) && tokens.ValueKind == JsonValueKind.Object)
-            {
-                accessToken = ReadString(tokens, "access_token");
-                accountId = ReadString(tokens, "account_id");
-            }
-
-            accessToken ??= ReadString(root, "access_token");
-            accountId ??= ReadString(root, "account_id");
-
-            if (string.IsNullOrWhiteSpace(accessToken))
-            {
-                var apiKey = ReadString(root, "OPENAI_API_KEY");
-                hasApiKeyOnly = !string.IsNullOrWhiteSpace(apiKey);
-            }
+            (accessToken, accountId, hasApiKeyOnly) = await TryReadAuthFileAsync(authPath, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
+            if (_lastGoodUsage != null)
+            {
+                return _lastGoodUsage.AsCached(ProviderUsage.CacheFetchFailed);
+            }
+
             return new ProviderUsage
             {
                 Kind = ProviderKind.Codex,
                 DisplayName = "Codex",
                 Availability = ProviderAvailability.Error,
-                StatusMessage = "Codex 認証ファイルの読み込みに失敗しました",
+                StatusReason = ProviderStatusReason.CredentialsReadFailed,
                 DetailHint = ex.Message
             };
         }
 
         if (string.IsNullOrWhiteSpace(accessToken))
         {
+            _lastGoodUsage = null;
             return new ProviderUsage
             {
                 Kind = ProviderKind.Codex,
                 DisplayName = "Codex",
                 Availability = ProviderAvailability.NotAuthenticated,
-                StatusMessage = hasApiKeyOnly
-                    ? "API キー接続では使用枠を取得できません"
-                    : "Codex CLI に未ログインです",
-                DetailHint = "ターミナルで `codex login` を実行し、ChatGPT アカウントでログインしてください。",
+                StatusReason = hasApiKeyOnly ? ProviderStatusReason.ApiKeyUnsupported : ProviderStatusReason.None,
                 InstallCommand = "codex login",
                 DocsUrl = DocsUrl
             };
@@ -131,13 +121,13 @@ public sealed class CodexUsageService : IDisposable
 
             if (res.StatusCode == HttpStatusCode.Unauthorized || res.StatusCode == HttpStatusCode.Forbidden)
             {
+                _lastGoodUsage = null;
                 return new ProviderUsage
                 {
                     Kind = ProviderKind.Codex,
                     DisplayName = "Codex",
                     Availability = ProviderAvailability.NotAuthenticated,
-                    StatusMessage = "セッションの有効期限が切れました",
-                    DetailHint = "ターミナルで `codex login` を実行してトークンを更新してください。",
+                    StatusReason = ProviderStatusReason.SessionExpired,
                     InstallCommand = "codex login",
                     DocsUrl = DocsUrl
                 };
@@ -168,8 +158,7 @@ public sealed class CodexUsageService : IDisposable
                     DisplayName = "Codex",
                     PlanLabel = planLabel,
                     Availability = ProviderAvailability.Error,
-                    StatusMessage = "使用枠データが含まれていませんでした",
-                    DetailHint = "Codex のプラン設定やログイン状態を確認してください。"
+                    StatusReason = ProviderStatusReason.NoQuotaData
                 };
             }
 
@@ -196,7 +185,7 @@ public sealed class CodexUsageService : IDisposable
         {
             if (_lastGoodUsage != null)
             {
-                return _lastGoodUsage.AsCached("通信エラーのため前回値を表示中");
+                return _lastGoodUsage.AsCached(ProviderUsage.CacheNetworkError);
             }
 
             return new ProviderUsage
@@ -204,7 +193,6 @@ public sealed class CodexUsageService : IDisposable
                 Kind = ProviderKind.Codex,
                 DisplayName = "Codex",
                 Availability = ProviderAvailability.Error,
-                StatusMessage = "Codex の使用量取得に失敗しました",
                 DetailHint = ex.Message
             };
         }
@@ -214,17 +202,73 @@ public sealed class CodexUsageService : IDisposable
     {
         if (_lastGoodUsage != null)
         {
-            return _lastGoodUsage.AsCached("API取得制限中のためキャッシュを表示中");
+            return _lastGoodUsage.AsCached(ProviderUsage.CacheRateLimited);
         }
 
         return new ProviderUsage
         {
             Kind = ProviderKind.Codex,
             DisplayName = "Codex",
-            Availability = ProviderAvailability.RateLimited,
-            StatusMessage = "一時的にレート制限中です",
-            DetailHint = "数分後に自動で再取得します。"
+            Availability = ProviderAvailability.RateLimited
         };
+    }
+
+    private static async Task<(string? AccessToken, string? AccountId, bool HasApiKeyOnly)> TryReadAuthFileAsync(
+        string authPath,
+        CancellationToken ct)
+    {
+        int[] retryDelaysMs = [150, 300];
+        Exception? lastError = null;
+
+        for (int attempt = 0; attempt <= retryDelaysMs.Length; attempt++)
+        {
+            try
+            {
+                await using var fs = new FileStream(
+                    authPath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete,
+                    4096,
+                    useAsync: true);
+                using var reader = new StreamReader(fs, Encoding.UTF8);
+                var raw = await reader.ReadToEndAsync(ct);
+
+                using var doc = JsonDocument.Parse(raw);
+                var root = doc.RootElement;
+
+                string? accessToken = null;
+                string? accountId = null;
+
+                if (root.TryGetProperty("tokens", out var tokens) && tokens.ValueKind == JsonValueKind.Object)
+                {
+                    accessToken = ReadString(tokens, "access_token");
+                    accountId = ReadString(tokens, "account_id");
+                }
+
+                accessToken ??= ReadString(root, "access_token");
+                accountId ??= ReadString(root, "account_id");
+
+                var hasApiKeyOnly = string.IsNullOrWhiteSpace(accessToken) &&
+                                    !string.IsNullOrWhiteSpace(ReadString(root, "OPENAI_API_KEY"));
+
+                return (accessToken, accountId, hasApiKeyOnly);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is IOException or JsonException)
+            {
+                lastError = ex;
+                if (attempt < retryDelaysMs.Length)
+                {
+                    await Task.Delay(retryDelaysMs[attempt], ct);
+                }
+            }
+        }
+
+        throw lastError ?? new IOException("Failed to read Codex auth file.");
     }
 
     private static string GetAuthFilePath()

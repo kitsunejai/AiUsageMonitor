@@ -332,6 +332,8 @@ public partial class TaskbarWidgetWindow : Window
         // Values from before a window reset no longer apply, so they are shown as "--%".
         var five = usage.CurrentWindow(usage.FiveHour, now);
         var seven = usage.CurrentWindow(usage.SevenDay, now);
+        ring.HasOuterValue = usage.HasData && five != null;
+        ring.HasInnerValue = usage.HasData && seven != null;
 
         if (usage.HasData)
         {

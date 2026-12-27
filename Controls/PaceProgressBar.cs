@@ -26,9 +26,19 @@ public sealed class PaceProgressBar : FrameworkElement
         DependencyProperty.Register(nameof(PaceLevel), typeof(PaceLevel), typeof(PaceProgressBar),
             new FrameworkPropertyMetadata(PaceLevel.Normal, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty HasValueProperty =
+        DependencyProperty.Register(nameof(HasValue), typeof(bool), typeof(PaceProgressBar),
+            new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty ShowRemainingProperty =
         DependencyProperty.Register(nameof(ShowRemaining), typeof(bool), typeof(PaceProgressBar),
             new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public bool HasValue
+    {
+        get => (bool)GetValue(HasValueProperty);
+        set => SetValue(HasValueProperty, value);
+    }
 
     public bool ShowRemaining
     {
@@ -78,6 +88,8 @@ public sealed class PaceProgressBar : FrameworkElement
 
         // Track
         dc.DrawRoundedRectangle(TrackBrush, null, new Rect(0, barTop, width, barHeight), radius, radius);
+
+        if (!HasValue) return;
 
         // Fill (color reflects actual used severity; width reflects Used or Remaining mode)
         var usedPct = Math.Clamp(Percent, 0.0, 100.0);

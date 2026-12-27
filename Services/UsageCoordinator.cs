@@ -52,7 +52,16 @@ public sealed class UsageCoordinator : IDisposable
         Availability = ProviderAvailability.Loading
     };
 
-    public DateTimeOffset? LastUpdated { get; private set; }
+    private long _lastUpdatedUnixMs;
+
+    public DateTimeOffset? LastUpdated
+    {
+        get
+        {
+            var ms = Interlocked.Read(ref _lastUpdatedUnixMs);
+            return ms > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+        }
+    }
     public bool IsRefreshing { get; private set; }
 
     public event Action? StateChanged;
@@ -276,7 +285,7 @@ public sealed class UsageCoordinator : IDisposable
         {
             if (r.HasData && !r.IsStale)
             {
-                LastUpdated = DateTimeOffset.UtcNow;
+                Interlocked.Exchange(ref _lastUpdatedUnixMs, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 return;
             }
         }
