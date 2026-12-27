@@ -22,6 +22,17 @@ public enum ProviderAvailability
     Error
 }
 
+public enum ProviderStatusReason
+{
+    None,
+    SessionExpired,
+    ApiKeyUnsupported,
+    CredentialsReadFailed,
+    Timeout,
+    ModelGroupMissing,
+    NoQuotaData
+}
+
 public enum PaceLevel
 {
     Unknown,
@@ -61,10 +72,16 @@ public sealed class ModelGroupQuota
 
 public sealed class ProviderUsage
 {
+    public const string CacheTokenExpired = "token_expired_cached";
+    public const string CacheFetchFailed = "fetch_failed_cached";
+    public const string CacheRateLimited = "rate_limited_cached";
+    public const string CacheNetworkError = "network_error_cached";
+
     public ProviderKind Kind { get; init; }
     public string DisplayName { get; init; } = string.Empty;
     public string? PlanLabel { get; init; }
     public ProviderAvailability Availability { get; init; } = ProviderAvailability.Loading;
+    public ProviderStatusReason StatusReason { get; init; } = ProviderStatusReason.None;
     public string? StatusMessage { get; init; }
     public string? DetailHint { get; init; }
     public string? InstallCommand { get; init; }

@@ -21,6 +21,14 @@ public sealed class DualRingControl : FrameworkElement
         DependencyProperty.Register(nameof(HasData), typeof(bool), typeof(DualRingControl),
             new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty HasOuterValueProperty =
+        DependencyProperty.Register(nameof(HasOuterValue), typeof(bool), typeof(DualRingControl),
+            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty HasInnerValueProperty =
+        DependencyProperty.Register(nameof(HasInnerValue), typeof(bool), typeof(DualRingControl),
+            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty OuterPercentProperty =
         DependencyProperty.Register(nameof(OuterPercent), typeof(double), typeof(DualRingControl),
             new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -65,6 +73,18 @@ public sealed class DualRingControl : FrameworkElement
     {
         get => (bool)GetValue(HasDataProperty);
         set => SetValue(HasDataProperty, value);
+    }
+
+    public bool HasOuterValue
+    {
+        get => (bool)GetValue(HasOuterValueProperty);
+        set => SetValue(HasOuterValueProperty, value);
+    }
+
+    public bool HasInnerValue
+    {
+        get => (bool)GetValue(HasInnerValueProperty);
+        set => SetValue(HasInnerValueProperty, value);
     }
 
     public double OuterPercent
@@ -124,26 +144,31 @@ public sealed class DualRingControl : FrameworkElement
         var outerRadius = (size / 2.0) - (outerThickness / 2.0) - 1.2;
         var innerRadius = outerRadius - (outerThickness / 2.0) - gap - (innerThickness / 2.0);
 
-        // Background tracks
-        dc.DrawEllipse(null, new Pen(HasData ? TrackOuterBrush : DimTrackOuterBrush, outerThickness), center, outerRadius, outerRadius);
-        dc.DrawEllipse(null, new Pen(HasData ? TrackInnerBrush : DimTrackInnerBrush, innerThickness), center, innerRadius, innerRadius);
+        var hasOuter = HasData && HasOuterValue;
+        var hasInner = HasData && HasInnerValue;
 
-        if (HasData)
+        // Background tracks
+        dc.DrawEllipse(null, new Pen(hasOuter ? TrackOuterBrush : DimTrackOuterBrush, outerThickness), center, outerRadius, outerRadius);
+        dc.DrawEllipse(null, new Pen(hasInner ? TrackInnerBrush : DimTrackInnerBrush, innerThickness), center, innerRadius, innerRadius);
+
+        // Outer arc & pace tick (5h)
+        if (hasOuter)
         {
             var outerDrawPct = ShowRemaining ? Math.Clamp(100.0 - OuterPercent, 0.0, 100.0) : OuterPercent;
-            var innerDrawPct = ShowRemaining ? Math.Clamp(100.0 - InnerPercent, 0.0, 100.0) : InnerPercent;
-
-            // Outer arc (5h)
             DrawArc(dc, center, outerRadius, outerThickness, outerDrawPct, GetRingBrush(ProviderKind, OuterPercent, OuterLevel));
-            // Inner arc (7d)
-            DrawArc(dc, center, innerRadius, innerThickness, innerDrawPct, GetRingBrush(ProviderKind, InnerPercent, InnerLevel));
 
-            // Pace ticks (white radial ticks: elapsed fraction in Used mode, remaining time fraction in Remaining mode)
             if (OuterPaceFraction.HasValue && OuterPaceFraction.Value > 0.005 && OuterPaceFraction.Value < 0.995)
             {
                 var tickFrac = ShowRemaining ? 1.0 - OuterPaceFraction.Value : OuterPaceFraction.Value;
                 DrawPaceTick(dc, center, outerRadius, outerThickness, tickFrac);
             }
+        }
+
+        // Inner arc & pace tick (7d)
+        if (hasInner)
+        {
+            var innerDrawPct = ShowRemaining ? Math.Clamp(100.0 - InnerPercent, 0.0, 100.0) : InnerPercent;
+            DrawArc(dc, center, innerRadius, innerThickness, innerDrawPct, GetRingBrush(ProviderKind, InnerPercent, InnerLevel));
 
             if (InnerPaceFraction.HasValue && InnerPaceFraction.Value > 0.005 && InnerPaceFraction.Value < 0.995)
             {

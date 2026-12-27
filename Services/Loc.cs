@@ -85,15 +85,21 @@ public static class Loc
                     ProviderAvailability.NotInstalled => (
                         T("Claude Code の認証情報が見つかりません", "Claude Code credentials not found"),
                         T("Claude Code をインストールしてログインすると自動で連携されます。", "Install and sign in to Claude Code to connect automatically.")),
-                    ProviderAvailability.NotAuthenticated => (
-                        T("Claude Code のセッション確認が必要です", "Claude Code sign-in required"),
+                    ProviderAvailability.NotAuthenticated when usage.StatusReason == ProviderStatusReason.SessionExpired => (
+                        T("セッションの有効期限が切れました", "Claude Code session expired"),
                         T("ターミナルで `claude` を開いてログイン／セッション更新してください。", "Open `claude` in your terminal to sign in or refresh your session.")),
+                    ProviderAvailability.NotAuthenticated => (
+                        T("Claude Code に未ログインです", "Not signed in to Claude Code"),
+                        T("ターミナルで `claude` を起動してログインしてください。", "Run `claude` in your terminal to sign in.")),
                     ProviderAvailability.TokenExpired => (
                         T("アクセストークンの有効期限が切れました", "Access token expired"),
                         T("ログインは有効です。Claude Code を起動すると自動復帰します。", "Your login is still valid. Open Claude Code to auto-resume.")),
                     ProviderAvailability.RateLimited => (
                         T("一時的にレート制限中です", "Temporarily rate limited"),
                         T("数分後に自動で再取得します。", "Will retry automatically in a few minutes.")),
+                    _ when usage.StatusReason == ProviderStatusReason.CredentialsReadFailed => (
+                        T("認証ファイルの読み込みに失敗しました", "Failed to read credentials file"),
+                        usage.DetailHint ?? string.Empty),
                     _ => (
                         T("使用量の取得に失敗しました", "Failed to fetch usage"),
                         usage.DetailHint ?? string.Empty)
@@ -110,9 +116,22 @@ public static class Loc
                     ProviderAvailability.NotAuthenticated => (
                         T("Antigravity CLI に未ログインです", "Not signed in to Antigravity CLI"),
                         T("ターミナルで `agy` を実行し、Google アカウントでログインしてください。", "Run `agy` in your terminal and sign in with your Google account.")),
+                    _ when usage.StatusReason == ProviderStatusReason.ApiKeyUnsupported => (
+                        T("API キー認証ではクォータ取得に対応していません", "Quota tracking is not supported with API key auth"),
+                        T("Google AI Pro / Ultra 等のアカウントログインで利用できます。", "Sign in with a Google account (Google AI Pro / Ultra, etc.) via `agy`.")),
+                    _ when usage.StatusReason == ProviderStatusReason.Timeout => (
+                        T("クォータ情報の取得がタイムアウトしました", "Timed out while reading Antigravity quota"),
+                        T("通信状態やターミナルでの `agy usage` の動作を確認してください。", "Check your connection or verify `agy usage` in your terminal.")),
+                    _ when usage.StatusReason == ProviderStatusReason.ModelGroupMissing => (
+                        usage.Kind == ProviderKind.AntigravityGemini
+                            ? T("Gemini モデル群のデータが見つかりませんでした", "No quota data found for Gemini models")
+                            : T("Claude / GPT モデル群のデータが見つかりませんでした", "No quota data found for Claude / GPT models"),
+                        T("ご利用のプランにこのモデル群が含まれているか確認してください。", "Check whether your plan includes this model group.")),
                     _ => (
                         T("クォータ情報を読み取れませんでした", "Could not read Antigravity quota"),
-                        usage.DetailHint ?? T("ターミナルで `agy usage` が動作するか確認してください。", "Check if `agy usage` works in your terminal."))
+                        !string.IsNullOrWhiteSpace(usage.DetailHint)
+                            ? usage.DetailHint
+                            : T("ターミナルで `agy usage` が動作するか確認してください。", "Check if `agy usage` works in your terminal."))
                 };
 
             case ProviderKind.Codex:
@@ -122,12 +141,24 @@ public static class Loc
                     ProviderAvailability.NotInstalled => (
                         T("Codex CLI の認証情報が見つかりません", "Codex CLI credentials not found"),
                         T("Codex CLI をインストールして `codex login` でログインすると自動連携されます。", "Install Codex CLI and run `codex login` to connect automatically.")),
+                    ProviderAvailability.NotAuthenticated when usage.StatusReason == ProviderStatusReason.ApiKeyUnsupported => (
+                        T("API キー接続では使用枠を取得できません", "Usage limits unavailable with API key auth"),
+                        T("ターミナルで `codex login` を実行し、ChatGPT アカウントでログインしてください。", "Run `codex login` in your terminal and sign in with your ChatGPT account.")),
+                    ProviderAvailability.NotAuthenticated when usage.StatusReason == ProviderStatusReason.SessionExpired => (
+                        T("セッションの有効期限が切れました", "Codex session expired"),
+                        T("ターミナルで `codex login` を実行してトークンを更新してください。", "Run `codex login` in your terminal to refresh your sign-in.")),
                     ProviderAvailability.NotAuthenticated => (
                         T("Codex CLI に未ログインです", "Codex CLI sign-in required"),
                         T("ターミナルで `codex login` を実行し、ChatGPT アカウントでログインしてください。", "Run `codex login` in your terminal with your ChatGPT account.")),
                     ProviderAvailability.RateLimited => (
                         T("一時的にレート制限中です", "Temporarily rate limited"),
                         T("数分後に自動で再取得します。", "Will retry automatically in a few minutes.")),
+                    _ when usage.StatusReason == ProviderStatusReason.CredentialsReadFailed => (
+                        T("Codex 認証ファイルの読み込みに失敗しました", "Failed to read Codex auth file"),
+                        usage.DetailHint ?? string.Empty),
+                    _ when usage.StatusReason == ProviderStatusReason.NoQuotaData => (
+                        T("使用枠データが含まれていませんでした", "No quota window data in response"),
+                        T("Codex のプラン設定やログイン状態を確認してください。", "Check your Codex plan or sign-in status.")),
                     _ => (
                         T("Codex の使用量取得に失敗しました", "Failed to fetch Codex usage"),
                         usage.DetailHint ?? string.Empty)
@@ -161,13 +192,15 @@ public static class Loc
     public static string GetCacheNotice(string? rawStatus)
     {
         if (string.IsNullOrWhiteSpace(rawStatus)) return string.Empty;
-        if (rawStatus.Equals("token_expired_cached", StringComparison.Ordinal))
+        if (rawStatus.Equals(ProviderUsage.CacheTokenExpired, StringComparison.Ordinal))
             return T("※ トークン期限切れのため前回値を表示中（Claude Code 起動で自動復帰）", "* Token expired; showing cached data (open Claude Code to resume)");
-        if (rawStatus.Equals("fetch_failed_cached", StringComparison.Ordinal))
+        if (rawStatus.Equals(ProviderUsage.CacheFetchFailed, StringComparison.Ordinal))
             return T("※ 取得に失敗したため前回値を表示中", "* Fetch failed; showing cached data");
-        if (rawStatus.Contains("rate_limit", StringComparison.OrdinalIgnoreCase) || rawStatus.Contains("制限"))
+        if (rawStatus.Equals(ProviderUsage.CacheRateLimited, StringComparison.Ordinal) ||
+            rawStatus.Contains("rate_limit", StringComparison.OrdinalIgnoreCase) || rawStatus.Contains("制限"))
             return T("※ API取得制限中のためキャッシュを表示中", "* Rate limited; showing cached data");
-        if (rawStatus.Contains("error", StringComparison.OrdinalIgnoreCase) || rawStatus.Contains("通信"))
+        if (rawStatus.Equals(ProviderUsage.CacheNetworkError, StringComparison.Ordinal) ||
+            rawStatus.Contains("error", StringComparison.OrdinalIgnoreCase) || rawStatus.Contains("通信"))
             return T("※ 通信エラーのため前回値を表示中", "* Network error; showing last cached data");
         return $"※ {rawStatus}";
     }

@@ -69,7 +69,7 @@ public partial class ProviderCardControl : UserControl
             RenderWindowRow(usage, usage.FiveHour, isPrimary: true, showRemaining, now, FiveLabelText, FiveResetText, FiveBar, FiveUsedText, FivePaceText);
             RenderWindowRow(usage, usage.SevenDay, isPrimary: false, showRemaining, now, SevenLabelText, SevenResetText, SevenBar, SevenUsedText, SevenPaceText);
 
-            if (showBreakdown && usage.WeeklyBreakdown.Count > 0)
+            if (showBreakdown && usage.WeeklyBreakdown.Count > 0 && !usage.IsWindowExpired(usage.SevenDay, now))
             {
                 var summary = string.Join("  ·  ", usage.WeeklyBreakdown.Take(4)
                     .Select(b => $"{Loc.GetBreakdownDisplayName(b.Key, b.DisplayName)} {b.PercentOfLimit}%"));
@@ -173,6 +173,7 @@ public partial class ProviderCardControl : UserControl
             resetText.Text = expired
                 ? Loc.T("リセット済み・更新待ち", "Reset; waiting for update")
                 : Loc.T("データなし", "No data");
+            bar.HasValue = false;
             bar.Percent = 0;
             bar.PaceFraction = null;
             bar.PaceLevel = PaceLevel.Unknown;
@@ -185,6 +186,7 @@ public partial class ProviderCardControl : UserControl
 
         var metrics = PaceCalculator.Calculate(window, now);
         resetText.Text = metrics.ResetText;
+        bar.HasValue = true;
         bar.Percent = window.EffectivePercent;
         bar.PaceFraction = window.ResetsAt.HasValue ? metrics.ElapsedFraction : null;
         bar.PaceLevel = metrics.Level;

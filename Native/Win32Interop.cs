@@ -349,10 +349,13 @@ public static class Win32Interop
             if (!GetMonitorInfo(primaryMon, ref mi)) return false;
 
             var fg = GetForegroundWindow();
-            if (fg != IntPtr.Zero && MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == primaryMon)
-                return IsFullscreenAppWindow(fg, mi.rcMonitor);
+            if (fg != IntPtr.Zero && MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == primaryMon &&
+                IsFullscreenAppWindow(fg, mi.rcMonitor))
+            {
+                return true;
+            }
 
-            // The user is working on another monitor: a fullscreen video/game may still cover this taskbar.
+            // Another monitor may have focus, or a small dialog/overlay may sit in front of a fullscreen app on this monitor.
             return IsTaskbarCoveredByFullscreenApp(trayHwnd, primaryMon, mi.rcMonitor);
         }
         catch

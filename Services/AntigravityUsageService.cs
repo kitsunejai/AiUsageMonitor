@@ -29,24 +29,26 @@ public sealed class AntigravityUsageService
         var cliPath = FindAgyCliPath();
         if (cliPath == null)
         {
+            _lastGoodResult = null;
             return CreateUnavailableSplit(
                 ProviderAvailability.NotInstalled,
-                "公式 CLI（agy）が未インストールです",
-                "公式 CLI をインストールしてログインすると 5時間枠・週間枠の使用量が自動表示されます。",
+                ProviderStatusReason.None,
+                detailHint: null,
                 includeInstallAction: true);
         }
 
         try
         {
-            var (exitCode, stdout, stderr) = await RunAgyCommandAsync(cliPath, "usage --json", ct);
+            var (exitCode, stdout, stderr, timedOut) = await RunAgyCommandAsync(cliPath, "usage --json", ct);
             var combined = $"{stdout}\n{stderr}";
 
             if (IsAuthRequired(combined))
             {
+                _lastGoodResult = null;
                 return CreateUnavailableSplit(
                     ProviderAvailability.NotAuthenticated,
-                    "Antigravity CLI に未ログインです",
-                    "ターミナルで `agy` を実行し、Google アカウントでログインしてください。",
+                    ProviderStatusReason.None,
+                    detailHint: null,
                     includeInstallAction: false);
             }
 
@@ -54,8 +56,8 @@ public sealed class AntigravityUsageService
             {
                 return CreateUnavailableSplit(
                     ProviderAvailability.Error,
-                    "API キー認証ではクォータ取得に対応していません",
-                    "Google AI Pro / Ultra 等のアカウントログインで利用できます。",
+                    ProviderStatusReason.ApiKeyUnsupported,
+                    detailHint: null,
                     includeInstallAction: false);
             }
 
@@ -70,16 +72,19 @@ public sealed class AntigravityUsageService
                 }
             }
 
-            if (exitCode != 0 || string.IsNullOrWhiteSpace(stdout))
+            bool fallbackTimedOut = false;
+            if (!timedOut && (exitCode != 0 || string.IsNullOrWhiteSpace(stdout)))
             {
-                var (_, textOut, textErr) = await RunAgyCommandAsync(cliPath, "usage", ct);
+                var (_, textOut, textErr, textTimedOut) = await RunAgyCommandAsync(cliPath, "usage", ct);
+                fallbackTimedOut = textTimedOut;
                 var textCombined = $"{textOut}\n{textErr}";
                 if (IsAuthRequired(textCombined))
                 {
+                    _lastGoodResult = null;
                     return CreateUnavailableSplit(
                         ProviderAvailability.NotAuthenticated,
-                        "Antigravity CLI に未ログインです",
-                        "ターミナルで `agy` を実行してログインしてください。",
+                        ProviderStatusReason.None,
+                        detailHint: null,
                         includeInstallAction: false);
                 }
 
@@ -97,12 +102,19 @@ public sealed class AntigravityUsageService
                 return BuildCachedSplit(_lastGoodResult);
             }
 
+            if (timedOut || fallbackTimedOut)
+            {
+                return CreateUnavailableSplit(
+                    ProviderAvailability.Error,
+                    ProviderStatusReason.Timeout,
+                    detailHint: null,
+                    includeInstallAction: false);
+            }
+
             return CreateUnavailableSplit(
                 ProviderAvailability.Error,
-                "クォータ情報を読み取れませんでした",
-                string.IsNullOrWhiteSpace(stderr)
-                    ? "ターミナルで `agy usage` が正常に動作するか確認してください。"
-                    : stderr.Trim().Split('\n')[0],
+                ProviderStatusReason.None,
+                detailHint: string.IsNullOrWhiteSpace(stderr) ? null : stderr.Trim().Split('\n')[0],
                 includeInstallAction: false);
         }
         catch (OperationCanceledException)
@@ -116,8 +128,8 @@ public sealed class AntigravityUsageService
 
             return CreateUnavailableSplit(
                 ProviderAvailability.Error,
-                "Antigravity の取得中にエラーが発生しました",
-                ex.Message,
+                ProviderStatusReason.None,
+                detailHint: ex.Message,
                 includeInstallAction: false);
         }
     }
@@ -125,7 +137,7 @@ public sealed class AntigravityUsageService
     // Mark cached values so the UI doesn't present them as current. Groups without data are kept as they are.
     private static AntigravitySplitResult BuildCachedSplit(AntigravitySplitResult last)
     {
-        static ProviderUsage Mark(ProviderUsage u) => u.HasData ? u.AsCached("fetch_failed_cached") : u;
+        static ProviderUsage Mark(ProviderUsage u) => u.HasData ? u.AsCached(ProviderUsage.CacheFetchFailed) : u;
         return new AntigravitySplitResult(Mark(last.GeminiUsage), Mark(last.ClaudeGptUsage));
     }
 
@@ -164,7 +176,7 @@ public sealed class AntigravityUsageService
                 DisplayName = "Antigravity",
                 PlanLabel = "Gemini 群",
                 Availability = ProviderAvailability.Error,
-                StatusMessage = "Gemini モデル群のデータが見つかりませんでした"
+                StatusReason = ProviderStatusReason.ModelGroupMissing
             };
 
         var claudeGptUsage = claudeGptGroup != null
@@ -184,7 +196,7 @@ public sealed class AntigravityUsageService
                 DisplayName = "Antigravity",
                 PlanLabel = "Claude / GPT 群",
                 Availability = ProviderAvailability.Error,
-                StatusMessage = "Claude / GPT モデル群のデータが見つかりませんでした"
+                StatusReason = ProviderStatusReason.ModelGroupMissing
             };
 
         return new AntigravitySplitResult(geminiUsage, claudeGptUsage);
@@ -192,8 +204,8 @@ public sealed class AntigravityUsageService
 
     private static AntigravitySplitResult CreateUnavailableSplit(
         ProviderAvailability availability,
-        string statusMessage,
-        string detailHint,
+        ProviderStatusReason statusReason,
+        string? detailHint,
         bool includeInstallAction)
     {
         var installCmd = includeInstallAction ? InstallCommand : null;
@@ -206,7 +218,7 @@ public sealed class AntigravityUsageService
                 DisplayName = "Antigravity",
                 PlanLabel = "Gemini 群",
                 Availability = availability,
-                StatusMessage = statusMessage,
+                StatusReason = statusReason,
                 DetailHint = detailHint,
                 InstallCommand = installCmd,
                 DocsUrl = docs
@@ -217,7 +229,7 @@ public sealed class AntigravityUsageService
                 DisplayName = "Antigravity",
                 PlanLabel = "Claude / GPT 群",
                 Availability = availability,
-                StatusMessage = statusMessage,
+                StatusReason = statusReason,
                 DetailHint = detailHint,
                 InstallCommand = installCmd,
                 DocsUrl = docs
@@ -248,7 +260,7 @@ public sealed class AntigravityUsageService
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    private static async Task<(int ExitCode, string StdOut, string StdErr)> RunAgyCommandAsync(
+    private static async Task<(int ExitCode, string StdOut, string StdErr, bool TimedOut)> RunAgyCommandAsync(
         string cliPath,
         string arguments,
         CancellationToken ct)
@@ -285,14 +297,14 @@ public sealed class AntigravityUsageService
             await proc.WaitForExitAsync(timeoutCts.Token);
             var stdout = await stdoutTask;
             var stderr = await stderrTask;
-            return (proc.ExitCode, stdout, stderr);
+            return (proc.ExitCode, stdout, stderr, TimedOut: false);
         }
         catch (OperationCanceledException)
         {
             try { proc.Kill(entireProcessTree: true); } catch { }
             try { await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
             if (ct.IsCancellationRequested) throw;
-            return (-1, string.Empty, "タイムアウトしました");
+            return (-1, string.Empty, string.Empty, TimedOut: true);
         }
     }
 

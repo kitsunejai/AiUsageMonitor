@@ -48,13 +48,12 @@ public sealed class ClaudeUsageService : IDisposable
         var credPath = GetCredentialsPath();
         if (!File.Exists(credPath))
         {
+            _lastGoodUsage = null;
             return new ProviderUsage
             {
                 Kind = ProviderKind.Claude,
                 DisplayName = "Claude Code",
-                Availability = ProviderAvailability.NotInstalled,
-                StatusMessage = "Claude Code の認証情報が見つかりません",
-                DetailHint = "Claude Code をインストールしてログインすると自動で連携されます。"
+                Availability = ProviderAvailability.NotInstalled
             };
         }
 
@@ -71,7 +70,7 @@ public sealed class ClaudeUsageService : IDisposable
         {
             if (_lastGoodUsage != null)
             {
-                return BuildCachedUsage(_lastGoodUsage, "通信エラーのため前回値を表示中", isTokenExpired: false);
+                return BuildCachedUsage(_lastGoodUsage, ProviderUsage.CacheNetworkError, isTokenExpired: false);
             }
 
             return new ProviderUsage
@@ -79,21 +78,20 @@ public sealed class ClaudeUsageService : IDisposable
                 Kind = ProviderKind.Claude,
                 DisplayName = "Claude Code",
                 Availability = ProviderAvailability.Error,
-                StatusMessage = "認証ファイルの読み込みに失敗しました",
+                StatusReason = ProviderStatusReason.CredentialsReadFailed,
                 DetailHint = ex.Message
             };
         }
 
         if (!creds.HasOAuthSection || string.IsNullOrWhiteSpace(creds.AccessToken))
         {
+            _lastGoodUsage = null;
             return new ProviderUsage
             {
                 Kind = ProviderKind.Claude,
                 DisplayName = "Claude Code",
                 PlanLabel = creds.PlanLabel,
-                Availability = ProviderAvailability.NotAuthenticated,
-                StatusMessage = "Claude Code に未ログインです",
-                DetailHint = "ターミナルで `claude` を起動してログインしてください。"
+                Availability = ProviderAvailability.NotAuthenticated
             };
         }
 
@@ -155,7 +153,7 @@ public sealed class ClaudeUsageService : IDisposable
         {
             if (_lastGoodUsage != null)
             {
-                return BuildCachedUsage(_lastGoodUsage, "通信エラーのため前回値を表示中", isTokenExpired: false);
+                return BuildCachedUsage(_lastGoodUsage, ProviderUsage.CacheNetworkError, isTokenExpired: false);
             }
 
             return new ProviderUsage
@@ -164,7 +162,6 @@ public sealed class ClaudeUsageService : IDisposable
                 DisplayName = "Claude Code",
                 PlanLabel = creds.PlanLabel,
                 Availability = ProviderAvailability.Error,
-                StatusMessage = "使用量の取得に失敗しました",
                 DetailHint = ex.Message
             };
         }
@@ -276,7 +273,7 @@ public sealed class ClaudeUsageService : IDisposable
         {
             if (_lastGoodUsage != null)
             {
-                return BuildCachedUsage(_lastGoodUsage, "token_expired_cached", isTokenExpired: true);
+                return BuildCachedUsage(_lastGoodUsage, ProviderUsage.CacheTokenExpired, isTokenExpired: true);
             }
 
             return new ProviderUsage
@@ -284,20 +281,18 @@ public sealed class ClaudeUsageService : IDisposable
                 Kind = ProviderKind.Claude,
                 DisplayName = "Claude Code",
                 PlanLabel = planLabel,
-                Availability = ProviderAvailability.TokenExpired,
-                StatusMessage = "アクセストークンの有効期限が切れました",
-                DetailHint = "ログインは有効です。Claude Code を起動すると自動復帰します。"
+                Availability = ProviderAvailability.TokenExpired
             };
         }
 
+        _lastGoodUsage = null;
         return new ProviderUsage
         {
             Kind = ProviderKind.Claude,
             DisplayName = "Claude Code",
             PlanLabel = planLabel,
             Availability = ProviderAvailability.NotAuthenticated,
-            StatusMessage = "セッションの有効期限が切れました",
-            DetailHint = "Claude Code を開いてトークンを更新してください。"
+            StatusReason = ProviderStatusReason.SessionExpired
         };
     }
 
@@ -305,7 +300,7 @@ public sealed class ClaudeUsageService : IDisposable
     {
         if (_lastGoodUsage != null)
         {
-            return BuildCachedUsage(_lastGoodUsage, "API取得制限中のためキャッシュを表示中", isTokenExpired: false);
+            return BuildCachedUsage(_lastGoodUsage, ProviderUsage.CacheRateLimited, isTokenExpired: false);
         }
 
         return new ProviderUsage
@@ -313,9 +308,7 @@ public sealed class ClaudeUsageService : IDisposable
             Kind = ProviderKind.Claude,
             DisplayName = "Claude Code",
             PlanLabel = planLabel,
-            Availability = ProviderAvailability.RateLimited,
-            StatusMessage = "一時的にレート制限中です",
-            DetailHint = "数分後に自動で再取得します。"
+            Availability = ProviderAvailability.RateLimited
         };
     }
 
